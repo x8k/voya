@@ -62,7 +62,7 @@ Requisiti: JDK 17, Android SDK Platform 37 e Build Tools 36.
 adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 ```
 
-Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione. Con la versione corrente il pattern è `voya_v0.2.0-<AAAAMMGG>-<sha5>-2-debug.apk` per il debug e `voya_v0.2.0-<AAAAMMGG>-<sha5>-2-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
+Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione. Con la versione corrente il pattern è `voya_v0.3.0-<AAAAMMGG>-<sha5>-3-debug.apk` per il debug e `voya_v0.3.0-<AAAAMMGG>-<sha5>-3-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
 
 La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
 

@@ -50,7 +50,10 @@ class InMemoryPendingNotificationStore : PendingNotificationStore {
 
     override fun markRead(id: String) {
         synchronized(lock) {
-            latest = latest?.takeIf { it.notification.id == id }?.copy(read = true)
+            val current = latest
+            if (current != null && current.notification.id == id) {
+                latest = current.copy(read = true)
+            }
         }
     }
 

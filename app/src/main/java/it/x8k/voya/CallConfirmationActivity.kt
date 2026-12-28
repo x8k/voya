@@ -59,7 +59,7 @@ class CallConfirmationActivity : Activity() {
 
     private fun openCallChannel(channel: CallChannel, phoneNumber: PhoneNumber) {
         val callIntent = if (channel == CallChannel.PHONE) {
-            Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phoneNumber.value, null))
+            Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phoneNumber.value}"))
         } else {
             val link = SignalLinkBuilder.build(phoneNumber)
             if (link == null) {

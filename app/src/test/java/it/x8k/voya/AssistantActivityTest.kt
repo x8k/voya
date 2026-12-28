@@ -1,6 +1,5 @@
 package it.x8k.voya
 
-import android.app.role.RoleManager
 import android.content.Intent
 import android.widget.Button
 import android.widget.TextView
@@ -19,6 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowRoleManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -79,11 +79,7 @@ class AssistantActivityTest {
         return controller.get()
     }
 
-    @Suppress("DEPRECATION")
     private fun denyAssistantRole() {
-        val app = RuntimeEnvironment.getApplication()
-        val roleManager = app.getSystemService(RoleManager::class.java)
-        shadowOf(roleManager).removeAvailableRole(RoleManager.ROLE_ASSISTANT)
-        shadowOf(roleManager).removeHeldRole(RoleManager.ROLE_ASSISTANT)
+        ShadowRoleManager.reset()
     }
 }
