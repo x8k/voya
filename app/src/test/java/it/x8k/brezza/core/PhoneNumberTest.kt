@@ -25,5 +25,8 @@ class PhoneNumberTest {
         assertNull(PhoneNumber.parse("123"))
         assertNull(PhoneNumber.parse("call-me-maybe"))
         assertNull(PhoneNumber.parse("+1234567890123456"))
+        assertNull(PhoneNumber.parse("12+34567890"))
+        assertNull(PhoneNumber.parse("++393331234567"))
+        assertNull(PhoneNumber.parse("１２３４５６７８"))
     }
 }
