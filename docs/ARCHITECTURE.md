@@ -14,12 +14,12 @@ Pulsante Combadge / input di test / Digital assistant app
   -> MainActivity, CombadgeService oppure AssistantActivity
   -> BluetoothAudioRouter e, per HFP/BVRA, HeadsetVoiceSession
   -> CombadgeController: consuma la finestra al massimo una volta
-  -> VoiceCommandPolicy: Compute opzionale, nessun bypass locale per “leggi”
+  -> VoiceCommandPolicy: Computer opzionale, nessun bypass locale per “leggi”
   -> MistralAssistantGatewayProvider
        -> MistralSettingsStore: endpoint e modello
        -> CredentialStore: chiave decifrata solo on demand
   -> MistralAssistantGateway -> HTTPS -> Mistral Chat Completions
-  -> MistralResponseParser: valida tool e argomenti rispetto al contesto
+  -> MistralResponseParser: valida tool e argomenti; legge solo chunk di testo, non reasoning
   -> CombadgeController: blocca una lettura non consentita
   -> AppDirectiveHandler
        -> TTS locale oppure notifica di conferma Phone/Signal
@@ -28,7 +28,9 @@ ConfigurationActivity
   -> MistralSettingsStore + AndroidKeystoreCredentialStore
   -> MistralModelCatalog + MistralModelAdapter -> Spinner con ID e prezzi
   -> Aggiorna modelli: MistralModelService.list() -> GET /v1/models
-  -> Testa API e token: MistralModelService.testCredential() -> GET /v1/models
+  -> Testa API e token: testCredential() -> GET /v1/models
+       + testModel(modello selezionato) -> POST /v1/chat/completions
+       -> testo oppure reasoning valido; non è una prova function calling
 
 PermissionsActivity
   -> permessi runtime, Notification Listener Settings e AssistantRoleManager
@@ -61,6 +63,14 @@ Proprietari separati evitano che il timeout di una activity interrompa il TTS de
 
 TTS usa `TextToSpeech.Engine.KEY_PARAM_STREAM` con `AudioManager.STREAM_VOICE_CALL`; anche il `ToneGenerator` usa lo stesso stream. La selezione effettiva del device e la qualità audio richiedono una prova hardware.
 
+## Parlato conciso e interruzione
+
+`SpeechTextSanitizer` rimuove Markdown, link, emoji ed emoticon, converte le interruzioni di riga in pausa e limita il testo a due frasi e 280 caratteri. Il prompt Mistral richiede una o due frasi in stile computer di bordo; il sanitizer resta il controllo locale obbligatorio perché il prompt non è una garanzia. La richiesta principale conserva un limite di 512 token per non troncare tool call o reasoning prima della risposta; il limite del testo parlato resta applicato localmente. Il test del modello usa 32 token e accetta una risposta reasoning valida anche senza testo finale.
+
+Ogni `CombadgeController` riceve una factory e crea un `AppDirectiveHandler` con un output di sessione. Questo output passa da `CombadgeController`, che avvia il riconoscimento su `TextToSpeech.onStart`. La parola `Computer` è riconosciuta sia nei risultati parziali sia nel risultato finale; `Compute` non è una wake word. Un generation counter ignora callback tardive dopo stop, timeout o nuova sessione. **Interrompi lettura** chiama `interrupt()` senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano azioni distinte.
+
+`AndroidSpeechOutput` è condiviso e serializza le utterance. Una nuova sessione che esegue un reset può interrompere il TTS altrui; non esiste un mixer per più sessioni vocali contemporanee. Il comportamento con activity, servizio e badge attivi insieme richiede collaudo device.
+
 ## Credenziali
 
 `CredentialStore` isola il dominio dall'implementazione Android. `AndroidKeystoreCredentialStore` genera una chiave AES-256 in Android Keystore, richiede StrongBox quando disponibile e cifra il token con AES-GCM, IV casuale e AAD. Il payload versionato contiene soltanto IV e cifrato.
@@ -83,8 +93,9 @@ Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida 
 ## Test ed evidenze
 
 - Test JVM per finestra temporale, policy, controller, store, normalizzazione, endpoint, formattazione, numeri e direttive.
-- Test HTTP con `HttpServer` su loopback per Bearer token, function calling, errori, parse della risposta e `GET /v1/models`.
-- Test Robolectric su API 35 per dropdown e prezzi dei modelli, selezione e persistenza, aggiornamento modelli con client fake, test credenziale separato, navigazione home, informazioni app, notifiche e conferme Phone/Signal, permessi, blocco dell'assistente senza ruolo, impostazioni e mapper delle notifiche.
+- Test HTTP con `HttpServer` su loopback per Bearer token, function calling, errori, parse della risposta, soli chunk `type=text`, reasoning senza testo finale e `GET /v1/models` più POST di test del modello.
+- Test JVM per sanitizer, wake word `Computer`, risultati parziali e finali, interruzione manuale e callback tardive.
+- Test Robolectric su API 35 per dropdown e prezzi dei modelli, selezione e persistenza, aggiornamento modelli con client fake, test credenziale e modello, navigazione home, informazioni app, notifiche e conferme Phone/Signal, permessi, blocco dell'assistente senza ruolo, impostazioni e mapper delle notifiche.
 - Test che verificano la presenza del tool di lettura solo nel contesto autorizzato e il suo rifiuto fuori finestra.
 - Build APK, lint e test demandati alla CI. Un test scritto non è prova che il run sia stato completato.
 - Keystore, StrongBox, microfono, Bluetooth, notification access, TTS e Signal richiedono prove su device. Il badge reale richiede una verifica separata del protocollo HFP/BVRA o proprietario.

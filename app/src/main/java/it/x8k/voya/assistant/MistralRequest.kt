@@ -6,14 +6,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val SYSTEM_PROMPT =
-    "Sei Voya, l'assistente vocale del telefono. Rispondi in italiano e usa gli strumenti " +
-        "quando pertinenti. Non inventare numeri di telefono. Usa read_latest_notification " +
+    "Sei Voya, l'assistente vocale del telefono. Rispondi in italiano con tono formale, " +
+        "calmo e conciso, come un computer di bordo. Limita il testo parlato a una o due " +
+        "frasi e al massimo 280 caratteri. Usa soltanto testo semplice: niente Markdown, " +
+        "asterischi, emoji, emoticon, elenchi o link. Non usare la parola Computer nelle " +
+        "risposte. Usa gli strumenti quando pertinenti e non aggiungere testo non necessario " +
+        "intorno alla chiamata. Non inventare numeri di telefono. Usa read_latest_notification " +
         "solo se allow_notification_read è true e l'utente chiede di leggere la notifica. " +
         "Per una telefonata usa dial_phone: aprirà il dialer dopo la conferma dell'utente. " +
         "Per Signal usa open_signal_chat con un numero E.164 che inizia con +: aprirà la chat " +
         "dopo la conferma, non avvierà automaticamente una chiamata. Per tutto ciò che non " +
-        "puoi fare, spiega brevemente " +
-        "il limite con una risposta parlata."
+        "puoi fare, spiega brevemente il limite con una risposta parlata."
 
 internal fun buildMistralRequest(
     command: String,
@@ -21,12 +24,9 @@ internal fun buildMistralRequest(
     model: String,
 ): String {
     val normalizedCommand = command.trim()
-    val normalizedModel = model.trim()
+    val normalizedModel = normalizeModel(model)
     if (normalizedCommand.isEmpty() || normalizedCommand.length > 4_000) {
         throw AssistantException("Invalid command")
-    }
-    if (normalizedModel.isEmpty() || normalizedModel.length > 200) {
-        throw AssistantException("Invalid model")
     }
     val userContext = JSONObject()
         .put("command", normalizedCommand)
@@ -49,6 +49,28 @@ internal fun buildMistralRequest(
         .put("messages", messages)
         .put("tools", tools(context))
         .toString()
+}
+
+internal fun buildMistralModelTestRequest(model: String): String {
+    val messages = JSONArray().put(
+        JSONObject()
+            .put("role", "user")
+            .put("content", "Test di connettività. Rispondi soltanto OK."),
+    )
+    return JSONObject()
+        .put("model", normalizeModel(model))
+        .put("temperature", 0)
+        .put("max_tokens", 32)
+        .put("messages", messages)
+        .toString()
+}
+
+private fun normalizeModel(model: String): String {
+    val normalized = model.trim()
+    if (normalized.isEmpty() || normalized.length > 200) {
+        throw AssistantException("Invalid model")
+    }
+    return normalized
 }
 
 private fun tools(context: AssistantContext): JSONArray {

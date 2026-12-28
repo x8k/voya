@@ -40,6 +40,21 @@ class MainActivityTest {
         assertOpens(activity, R.id.open_app_info_button, AppInfoActivity::class.java)
     }
 
+    @Test
+    fun stopSpeakingButtonIsAlwaysAvailable() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java)
+        controllers.add(controller)
+        controller.setup()
+        val activity = controller.get()
+        val button = activity.findViewById<Button>(R.id.stop_speaking_button)
+
+        assertNotNull(button)
+        assertTrue(button.isEnabled)
+        assertEquals(activity.getString(R.string.stop_speaking), button.text.toString())
+        assertTrue(button.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun assertOpens(activity: MainActivity, buttonId: Int, target: Class<*>) {
         assertTrue(activity.findViewById<Button>(buttonId).performClick())
         val intent = shadowOf(activity).nextStartedActivity

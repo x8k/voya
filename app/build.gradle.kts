@@ -1,6 +1,42 @@
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
 plugins {
     id("com.android.application")
 }
+
+fun gitOutput(directory: File, vararg command: String): String? = try {
+    val process = ProcessBuilder(*command)
+        .directory(directory)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+    if (process.waitFor() == 0) output else null
+} catch (_: Exception) {
+    null
+}
+
+val commitTimestamp = gitOutput(rootDir, "git", "log", "-1", "--format=%ct")?.toLongOrNull()
+val gitBuildDate = commitTimestamp?.let {
+    DateTimeFormatter.BASIC_ISO_DATE.format(
+        Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC),
+    )
+}
+val buildDate = System.getenv("VOYA_BUILD_DATE")
+    ?.trim()
+    ?.takeIf { Regex("\\d{8}").matches(it) }
+    ?: gitBuildDate
+    ?: "19700101"
+val buildSha = (System.getenv("VOYA_BUILD_SHA")
+    ?.trim()
+    ?: gitOutput(rootDir, "git", "rev-parse", "HEAD"))
+    ?.takeIf { Regex("[0-9a-fA-F]{5,40}").matches(it) }
+    ?.take(5)
+    ?.lowercase()
+    ?: "00000"
+val buildVersion = "$buildDate-$buildSha"
 
 android {
     namespace = "it.x8k.voya"
@@ -10,8 +46,9 @@ android {
         applicationId = "it.x8k.voya"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        buildConfigField("String", "VOYA_BUILD_VERSION", "\"$buildVersion\"")
     }
 
     buildTypes {
@@ -59,7 +96,7 @@ androidComponents {
         variant.outputs.forEach { output ->
             output.outputFileName.set(
                 output.versionName.orElse("unknown").zip(output.versionCode.orElse(0)) { versionName, versionCode ->
-                    "voya_v$versionName-$versionCode-$buildType.apk"
+                    "voya_v$versionName-$buildVersion-$versionCode-$buildType.apk"
                 },
             )
         }

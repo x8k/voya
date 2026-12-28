@@ -21,7 +21,8 @@ class AppInfoActivityTest {
 
             assertTrue(text, text.contains("Applicazione: Voya"))
             assertTrue(text, text.contains("Versione:"))
-            assertTrue(text, text.contains("Build:"))
+            assertTrue(text, text.contains("Build version: ${BuildConfig.VOYA_BUILD_VERSION}"))
+            assertTrue(text, text.contains("Version code:"))
             assertTrue(text, text.contains("Tipo build: ${BuildConfig.BUILD_TYPE}"))
             assertTrue(text, text.contains("File APK della build:"))
             assertTrue(text, text.contains(".apk"))

@@ -18,6 +18,14 @@ class VoiceCommandPolicyTest {
     fun wakeWordIsOptionalAndStrippedWhenPresent() {
         assertEquals(
             VoiceCommand.Assistant("chiama 0212345678"),
+            policy.evaluate("Computer chiama 0212345678"),
+        )
+    }
+
+    @Test
+    fun legacyComputeIsNotStripped() {
+        assertEquals(
+            VoiceCommand.Assistant("Compute chiama 0212345678"),
             policy.evaluate("Compute chiama 0212345678"),
         )
     }
@@ -33,6 +41,6 @@ class VoiceCommandPolicyTest {
     @Test
     fun blankCommandAsksForCommand() {
         assertEquals(VoiceCommand.RequestCommand, policy.evaluate("   "))
-        assertEquals(VoiceCommand.RequestCommand, policy.evaluate("Compute"))
+        assertEquals(VoiceCommand.RequestCommand, policy.evaluate("Computer"))
     }
 }

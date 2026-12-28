@@ -6,6 +6,7 @@ import org.json.JSONObject
 interface MistralModelClient {
     fun list(): List<MistralModelOption>
     fun testCredential(): Int
+    fun testModel(modelId: String)
 }
 
 class MistralModelService(
@@ -33,9 +34,52 @@ class MistralModelService(
             )
     }
 
+    override fun testModel(modelId: String) {
+        try {
+            val raw = MistralHttp.request(
+                endpoint,
+                apiKey,
+                body = buildMistralModelTestRequest(modelId),
+            )
+            validateModelTestResponse(raw)
+        } catch (error: AssistantException) {
+            val detail = error.userMessage?.takeIf { it.isNotBlank() }
+                ?: "Controlla ID, endpoint e disponibilità del modello."
+            throw AssistantException(
+                "Mistral model test failed for $modelId: ${error.message}",
+                "Test del modello $modelId non riuscito. $detail",
+            )
+        }
+    }
+
     private fun getModelsPayload(): String = MistralHttp.request(
         MistralEndpoint.modelsEndpoint(endpoint),
         apiKey,
         method = "GET",
     )
 }
+
+private fun validateModelTestResponse(payload: String) {
+    val root = try {
+        JSONObject(payload)
+    } catch (_: Exception) {
+        throw invalidModelTestResponse()
+    }
+    val message = root.optJSONArray("choices")
+        ?.takeIf { it.length() > 0 }
+        ?.optJSONObject(0)
+        ?.optJSONObject("message")
+        ?: throw invalidModelTestResponse()
+    // Il reasoning può consumare il limite di token prima del testo finale.
+    // Una risposta chat valida dimostra comunque che il modello è raggiungibile.
+    val hasText = MistralMessageContent.text(message).isNotEmpty()
+    val hasThinking = MistralMessageContent.hasThinking(message)
+    if (!hasText && !hasThinking) {
+        throw invalidModelTestResponse()
+    }
+}
+
+private fun invalidModelTestResponse(): AssistantException = AssistantException(
+    "Invalid Mistral model test response",
+    "La risposta chat non contiene contenuto valido.",
+)

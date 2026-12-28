@@ -10,9 +10,9 @@ import it.x8k.voya.R
 class MistralModelAdapter(
     context: Context,
     models: List<MistralModelOption>,
-) : ArrayAdapter<MistralModelOption>(context, android.R.layout.simple_spinner_item, models) {
+) : ArrayAdapter<MistralModelOption>(context, R.layout.model_spinner_item, models) {
     init {
-        setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        setDropDownViewResource(R.layout.model_spinner_dropdown_item)
     }
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =

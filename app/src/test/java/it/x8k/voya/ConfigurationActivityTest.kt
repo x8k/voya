@@ -10,6 +10,7 @@ import it.x8k.voya.assistant.MistralModelCatalog
 import it.x8k.voya.assistant.MistralModelClient
 import it.x8k.voya.assistant.MistralModelOption
 import it.x8k.voya.assistant.SharedPreferencesMistralSettingsStore
+import it.x8k.voya.core.AssistantException
 import it.x8k.voya.core.CredentialProtection
 import it.x8k.voya.core.MistralSettings
 import java.util.concurrent.atomic.AtomicReference
@@ -52,7 +53,9 @@ class ConfigurationActivityTest {
         MistralModelCatalog.defaults.forEachIndexed { index, option ->
             assertEquals(option.id, (spinner.adapter.getItem(index) as MistralModelOption).id)
             val view = spinner.adapter.getDropDownView(index, null, spinner)
-            val text = view.findViewById<TextView>(android.R.id.text1).text.toString()
+            val textView = view.findViewById<TextView>(android.R.id.text1)
+            val text = textView.text.toString()
+            assertTrue("Il prezzo deve essere leggibile su più righe", textView.maxLines > 1)
             assertTrue(text, text.contains(option.id))
             expectedPrices.getValue(option.id).forEach { price ->
                 assertTrue("Prezzo mancante per ${option.id}: $text", text.contains(price))
@@ -159,19 +162,69 @@ class ConfigurationActivityTest {
     }
 
     @Test
-    fun testApiUsesCredentialCheckWithoutReplacingModels() {
+    fun testApiChecksCredentialAndSelectedModelWithoutReplacingModels() {
         val client = FakeModelClient(MistralModelCatalog.defaults, credentialResult = 7)
         val activity = launch { _, _ -> client }
         activity.findViewById<EditText>(R.id.config_api_key_input).setText("test-secret")
         val spinner = activity.findViewById<Spinner>(R.id.model_spinner)
+        spinner.setSelection(1)
         val initialModels = spinner.modelIds()
+        val button = activity.findViewById<Button>(R.id.config_test_button)
+        assertEquals("Testa API e token", button.text.toString())
+
+        assertTrue(button.performClick())
+
+        awaitStatus(
+            activity,
+            activity.getString(R.string.config_api_test_ok, "mistral-5-nano", 7),
+        )
+        assertEquals(0, client.listCalls)
+        assertEquals(1, client.credentialCalls)
+        assertEquals(1, client.modelCalls)
+        assertEquals("mistral-5-nano", client.testedModel)
+        assertEquals(initialModels, spinner.modelIds())
+    }
+
+    @Test
+    fun testApiFailsWhenSelectedModelIsNotUsable() {
+        val client = FakeModelClient(
+            MistralModelCatalog.defaults,
+            modelFailure = AssistantException("invalid_model", "Modello non utilizzabile"),
+        )
+        val activity = launch { _, _ -> client }
+        activity.findViewById<EditText>(R.id.config_api_key_input).setText("test-secret")
+        activity.findViewById<Spinner>(R.id.model_spinner).setSelection(1)
 
         assertTrue(activity.findViewById<Button>(R.id.config_test_button).performClick())
 
-        awaitStatus(activity, activity.getString(R.string.config_api_test_ok, 7))
-        assertEquals(0, client.listCalls)
+        awaitStatus(activity, "Modello non utilizzabile")
         assertEquals(1, client.credentialCalls)
-        assertEquals(initialModels, spinner.modelIds())
+        assertEquals(1, client.modelCalls)
+        assertEquals("mistral-5-nano", client.testedModel)
+    }
+
+    @Test
+    fun refreshRetainsSelectedModelMissingFromRemoteCatalog() {
+        val remoteModels = listOf(
+            MistralModelCatalog.defaults.first { it.id == "mistral-5-flash" },
+        )
+        val client = FakeModelClient(remoteModels)
+        val activity = launch { _, _ -> client }
+        activity.findViewById<EditText>(R.id.config_api_key_input).setText("test-secret")
+        val spinner = activity.findViewById<Spinner>(R.id.model_spinner)
+        spinner.setSelection(1)
+
+        assertTrue(activity.findViewById<Button>(R.id.config_refresh_button).performClick())
+
+        awaitStatus(activity, activity.getString(R.string.config_models_updated))
+        assertEquals(
+            listOf("mistral-5-flash", "mistral-5-nano"),
+            spinner.modelIds(),
+        )
+        assertEquals(
+            "mistral-5-nano",
+            (spinner.adapter.getItem(spinner.selectedItemPosition) as MistralModelOption).id,
+        )
     }
 
     private fun launch(
@@ -220,6 +273,7 @@ class ConfigurationActivityTest {
     private class FakeModelClient(
         private val models: List<MistralModelOption>,
         private val credentialResult: Int = 1,
+        private val modelFailure: AssistantException? = null,
     ) : MistralModelClient {
         @Volatile
         var listCalls = 0
@@ -227,6 +281,14 @@ class ConfigurationActivityTest {
 
         @Volatile
         var credentialCalls = 0
+            private set
+
+        @Volatile
+        var modelCalls = 0
+            private set
+
+        @Volatile
+        var testedModel: String? = null
             private set
 
         override fun list(): List<MistralModelOption> {
@@ -237,6 +299,12 @@ class ConfigurationActivityTest {
         override fun testCredential(): Int {
             credentialCalls += 1
             return credentialResult
+        }
+
+        override fun testModel(modelId: String) {
+            modelCalls += 1
+            testedModel = modelId
+            modelFailure?.let { throw it }
         }
     }
 

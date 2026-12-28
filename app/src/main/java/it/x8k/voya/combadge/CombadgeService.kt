@@ -53,7 +53,7 @@ class CombadgeService : Service() {
         controller = CombadgeController(
             speechInput = speechInput,
             gatewayProvider = applicationContainer.gatewayProvider,
-            directiveHandler = applicationContainer.directiveHandler,
+            directiveHandlerFactory = applicationContainer.directiveHandlerFactory,
             speechOutput = applicationContainer.speechOutput,
             store = applicationContainer.store,
             notificationWindow = applicationContainer.notificationWindow,
@@ -68,6 +68,10 @@ class CombadgeService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_INTERRUPT -> {
+                controller.interrupt()
                 return START_NOT_STICKY
             }
             ACTION_LISTEN -> {
@@ -122,9 +126,15 @@ class CombadgeService : Service() {
             Intent(this, CombadgeService::class.java).setAction(ACTION_LISTEN),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val stop = PendingIntent.getService(
+        val interrupt = PendingIntent.getService(
             this,
             2,
+            Intent(this, CombadgeService::class.java).setAction(ACTION_INTERRUPT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stop = PendingIntent.getService(
+            this,
+            3,
             Intent(this, CombadgeService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -139,6 +149,9 @@ class CombadgeService : Service() {
                 Notification.Action.Builder(null, getString(R.string.speak_action), listen).build(),
             )
             .addAction(
+                Notification.Action.Builder(null, getString(R.string.stop_speaking), interrupt).build(),
+            )
+            .addAction(
                 Notification.Action.Builder(null, getString(R.string.stop_action), stop).build(),
             )
             .build()
@@ -146,6 +159,7 @@ class CombadgeService : Service() {
 
     companion object {
         const val ACTION_LISTEN = "it.x8k.voya.action.LISTEN"
+        const val ACTION_INTERRUPT = "it.x8k.voya.action.INTERRUPT"
         const val ACTION_STOP = "it.x8k.voya.action.STOP"
         private const val NOTIFICATION_ID = 1001
         private const val ALERT_TO_WINDOW_MS = 500L

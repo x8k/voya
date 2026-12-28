@@ -15,8 +15,8 @@ class TextNormalizerTest {
     @Test
     fun keepsAsciiLettersDigitsAndPlus() {
         assertEquals(
-            "compute chiama +39 333 123 4567",
-            TextNormalizer.normalize("Compute chiama +39 333 123 4567"),
+            "computer chiama +39 333 123 4567",
+            TextNormalizer.normalize("Computer chiama +39 333 123 4567"),
         )
     }
 

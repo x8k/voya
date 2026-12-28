@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import it.x8k.voya.core.AssistantContract
 import it.x8k.voya.core.CombadgeController
@@ -107,7 +108,7 @@ class AssistantActivity : Activity() {
         controller = CombadgeController(
             speechInput = speechInput,
             gatewayProvider = container.gatewayProvider,
-            directiveHandler = container.directiveHandler,
+            directiveHandlerFactory = container.directiveHandlerFactory,
             speechOutput = container.speechOutput,
             store = container.store,
             notificationWindow = container.notificationWindow,
@@ -158,9 +159,16 @@ class AssistantActivity : Activity() {
             text = getString(R.string.assistant_connecting)
             textSize = 18f
             gravity = Gravity.CENTER
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
             setPadding(0, 32, 0, 32)
         }
         layout.addView(statusText)
+        layout.addView(TextView(this).apply {
+            text = getString(R.string.barge_in_hint)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 24)
+        })
         layout.addView(Button(this).apply {
             text = getString(R.string.assistant_phone_microphone)
             setOnClickListener {
@@ -180,10 +188,34 @@ class AssistantActivity : Activity() {
             }
         })
         layout.addView(Button(this).apply {
-            text = getString(R.string.assistant_stop)
-            setOnClickListener { finish() }
+            id = R.id.assistant_stop_speaking_button
+            text = getString(R.string.stop_speaking)
+            setOnClickListener {
+                if (::controller.isInitialized) {
+                    controller.interrupt()
+                    if (::voiceSession.isInitialized) {
+                        voiceSession.stop()
+                    }
+                    statusText.text = getString(R.string.speaking_stopped)
+                }
+            }
         })
-        setContentView(layout)
+        layout.addView(Button(this).apply {
+            text = getString(R.string.assistant_close)
+            setOnClickListener {
+                if (::controller.isInitialized) {
+                    controller.interrupt()
+                }
+                if (::voiceSession.isInitialized) {
+                    voiceSession.stop()
+                }
+                finish()
+            }
+        })
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(layout)
+        })
     }
 
     private fun configureLockScreen() {

@@ -8,6 +8,8 @@ import it.x8k.voya.core.InMemoryNotificationEventDispatcher
 import it.x8k.voya.core.InMemoryPendingNotificationStore
 import it.x8k.voya.core.NotificationCenter
 import it.x8k.voya.core.NotificationInteractionWindow
+import it.x8k.voya.core.DirectiveHandler
+import it.x8k.voya.core.SpeechOutput
 import it.x8k.voya.platform.AndroidKeystoreCredentialStore
 import it.x8k.voya.platform.AndroidSpeechOutput
 import it.x8k.voya.platform.AppDirectiveHandler
@@ -28,8 +30,8 @@ class AppContainer(context: Context) {
     val speechOutput by lazy { AndroidSpeechOutput(appContext, bluetoothAudioRouter) }
     val alertPlayer by lazy { ToneAlertPlayer(bluetoothAudioRouter) }
     val callRequestNotifier by lazy { CallConfirmationNotifier(appContext) }
-    val directiveHandler by lazy {
-        AppDirectiveHandler(store, speechOutput, callRequestNotifier)
+    val directiveHandlerFactory: (SpeechOutput) -> DirectiveHandler by lazy {
+        { output -> AppDirectiveHandler(store, output, callRequestNotifier) }
     }
 }
 

@@ -18,4 +18,6 @@
     <item name="assistant_role_button" type="id" />
     <item name="permissions_status_text" type="id" />
     <item name="assistant_status_text" type="id" />
+    <item name="stop_speaking_button" type="id" />
+    <item name="assistant_stop_speaking_button" type="id" />
 </resources>

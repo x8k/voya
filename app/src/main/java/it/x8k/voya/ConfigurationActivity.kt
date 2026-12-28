@@ -6,6 +6,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.AdapterView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -127,6 +128,18 @@ class ConfigurationActivity : Activity() {
             displayedModels + MistralModelOption(selectedModelId, selectedModelId)
         }
         showModels(initialModels, selectedModelId)
+        modelSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long,
+            ) {
+                displayedModels.getOrNull(position)?.let { selectedModelId = it.id }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
         refreshButton = actionButton(R.string.config_refresh_models) { refreshModels() }.apply {
             id = R.id.config_refresh_button
         }
@@ -140,6 +153,7 @@ class ConfigurationActivity : Activity() {
             id = R.id.config_status_text
             textSize = 16f
             gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setPadding(0, dp(8), 0, dp(16))
         }
         layout.addView(statusText)
@@ -193,6 +207,11 @@ class ConfigurationActivity : Activity() {
 
     private fun testApi() {
         val endpoint = validatedEndpoint() ?: return
+        val model = selectedModel().trim()
+        if (model.isEmpty() || model.length > 200) {
+            statusText.text = getString(R.string.config_model_invalid)
+            return
+        }
         val enteredCredential = apiKeyInput.text.toString().trim()
         setBusy(true)
         statusText.text = getString(R.string.config_api_test_running)
@@ -207,9 +226,11 @@ class ConfigurationActivity : Activity() {
                         getString(R.string.config_key_required),
                     )
                 }
-                val modelCount = modelClientFactory(endpoint, apiKey).testCredential()
+                val client = modelClientFactory(endpoint, apiKey)
+                val modelCount = client.testCredential()
+                client.testModel(model)
                 onUi {
-                    statusText.text = getString(R.string.config_api_test_ok, modelCount)
+                    statusText.text = getString(R.string.config_api_test_ok, model, modelCount)
                     setBusy(false)
                 }
             } catch (error: Exception) {
@@ -271,11 +292,14 @@ class ConfigurationActivity : Activity() {
     }
 
     private fun showModels(models: List<MistralModelOption>, selection: String) {
-        displayedModels = models
-        selectedModelId = if (models.any { it.id == selection }) {
-            selection
+        val retainedSelection = selection.trim().ifEmpty { selectedModelId }
+        displayedModels = if (retainedSelection.isNotEmpty() && models.none { it.id == retainedSelection }) {
+            models + MistralModelOption(retainedSelection, retainedSelection)
         } else {
-            models.firstOrNull()?.id ?: selection
+            models
+        }
+        selectedModelId = retainedSelection.ifEmpty {
+            displayedModels.firstOrNull()?.id.orEmpty()
         }
         modelSpinner.adapter = MistralModelAdapter(this, displayedModels)
         val selectedIndex = displayedModels.indexOfFirst { it.id == selectedModelId }
@@ -284,10 +308,14 @@ class ConfigurationActivity : Activity() {
         }
     }
 
-    private fun selectedModel(): String =
-        displayedModels.getOrNull(modelSpinner.selectedItemPosition)?.id
+    private fun selectedModel(): String {
+        val selected = displayedModels.getOrNull(modelSpinner.selectedItemPosition)?.id
             ?: (modelSpinner.selectedItem as? MistralModelOption)?.id
-            ?: selectedModelId
+        if (!selected.isNullOrBlank()) {
+            selectedModelId = selected
+        }
+        return selectedModelId
+    }
 
     private fun updateCredentialStatus() {
         keyStatusText.text = when (container.credentialStore.protection()) {

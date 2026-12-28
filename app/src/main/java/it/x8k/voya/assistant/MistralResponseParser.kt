@@ -45,7 +45,7 @@ internal fun parseMistralResponse(
             else -> throw AssistantException("Unsupported Mistral tool: $name")
         }
     }
-    val content = (message.opt("content") as? String)?.trim().orEmpty()
+    val content = MistralMessageContent.text(message)
     return AssistantDirective.Speak(content.ifEmpty { "Non ho capito il comando." })
 }
 

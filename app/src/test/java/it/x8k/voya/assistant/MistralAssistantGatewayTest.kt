@@ -62,6 +62,10 @@ class MistralAssistantGatewayTest {
         assertEquals(512, json.getInt("max_tokens"))
         assertEquals(false, json.getBoolean("parallel_tool_calls"))
         assertEquals(2, json.getJSONArray("tools").length())
+        val systemContent = json.getJSONArray("messages").getJSONObject(0).getString("content")
+        assertTrue(systemContent.contains("massimo 280 caratteri"))
+        assertTrue(systemContent.contains("niente Markdown"))
+        assertTrue(systemContent.contains("emoji"))
         val userContent = json.getJSONArray("messages").getJSONObject(1).getString("content")
         val context = JSONObject(userContent)
         assertEquals("chiama", context.getString("command"))
@@ -115,6 +119,21 @@ class MistralAssistantGatewayTest {
         assertEquals(
             AssistantDirective.Speak("Fatto"),
             parseMistralResponse(mistralResponse(JSONObject().put("content", "Fatto")).toString()),
+        )
+        val chunkedContent = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "thinking")
+                    .put("thinking", JSONArray().put(JSONObject().put("text", "Ragionamento privato"))),
+            )
+            .put(JSONObject().put("type", "text").put("text", "Fatto."))
+            .put(JSONObject().put("type", "tool_reference").put("text", "Non pronunciare"))
+            .put(JSONObject().put("type", "text").put("text", "Procedo."))
+        assertEquals(
+            AssistantDirective.Speak("Fatto. Procedo."),
+            parseMistralResponse(
+                mistralResponse(JSONObject().put("content", chunkedContent)).toString(),
+            ),
         )
     }
 
