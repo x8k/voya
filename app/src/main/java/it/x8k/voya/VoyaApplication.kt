@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import it.x8k.voya.assistant.MistralAssistantGatewayProvider
 import it.x8k.voya.assistant.SharedPreferencesMistralSettingsStore
+import it.x8k.voya.core.CallConfirmationRegistry
 import it.x8k.voya.core.InMemoryNotificationEventDispatcher
 import it.x8k.voya.core.InMemoryPendingNotificationStore
 import it.x8k.voya.core.NotificationCenter
@@ -29,7 +30,10 @@ class AppContainer(context: Context) {
     val bluetoothAudioRouter by lazy { BluetoothAudioRouter(appContext) }
     val speechOutput by lazy { AndroidSpeechOutput(appContext, bluetoothAudioRouter) }
     val alertPlayer by lazy { ToneAlertPlayer(bluetoothAudioRouter) }
-    val callRequestNotifier by lazy { CallConfirmationNotifier(appContext) }
+    val callConfirmationRegistry = CallConfirmationRegistry()
+    val callRequestNotifier by lazy {
+        CallConfirmationNotifier(appContext, callConfirmationRegistry)
+    }
     val directiveHandlerFactory: (SpeechOutput) -> DirectiveHandler by lazy {
         { output -> AppDirectiveHandler(store, output, callRequestNotifier) }
     }
