@@ -33,14 +33,7 @@ class AssistantActivity : Activity() {
     private lateinit var statusText: TextView
     private var pendingPermissionAction: (() -> Unit)? = null
     private var notificationReadForNextSession = false
-    private val timeout = Runnable {
-        if (::controller.isInitialized) {
-            controller.stop()
-            voiceSession.stop()
-            notificationReadForNextSession = false
-            statusText.text = getString(R.string.assistant_timeout)
-        }
-    }
+    private var timeout: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,7 +83,7 @@ class AssistantActivity : Activity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(timeout)
+        cancelTimeout()
         if (::controller.isInitialized) {
             controller.stop()
             speechInput.close()
@@ -118,7 +111,6 @@ class AssistantActivity : Activity() {
     }
 
     private fun activate() {
-        mainHandler.removeCallbacks(timeout)
         notificationReadForNextSession = controller.captureNotificationInteraction()
         voiceSession.stop()
         withPermissions {
@@ -137,10 +129,29 @@ class AssistantActivity : Activity() {
     private fun startListening() {
         val allowNotificationRead = notificationReadForNextSession
         notificationReadForNextSession = false
-        statusText.text = getString(R.string.assistant_listening)
-        controller.onCombadgePressed(allowNotificationRead)
-        mainHandler.removeCallbacks(timeout)
-        mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+        val token = controller.onCombadgePressed(allowNotificationRead) ?: controller.currentSessionToken()
+        if (token != null) {
+            statusText.text = getString(R.string.assistant_listening)
+            scheduleTimeout(token)
+        }
+    }
+
+    private fun cancelTimeout() {
+        timeout?.let(mainHandler::removeCallbacks)
+        timeout = null
+    }
+
+    private fun scheduleTimeout(token: CombadgeController.SessionToken) {
+        cancelTimeout()
+        val newTimeout = Runnable {
+            if (controller.stopSession(token)) {
+                voiceSession.stop()
+                notificationReadForNextSession = false
+                statusText.text = getString(R.string.assistant_timeout)
+            }
+        }
+        timeout = newTimeout
+        mainHandler.postDelayed(newTimeout, SESSION_TIMEOUT_MS)
     }
 
     private fun buildContent() {
@@ -193,6 +204,7 @@ class AssistantActivity : Activity() {
             setOnClickListener {
                 if (::controller.isInitialized) {
                     controller.interrupt()
+                    cancelTimeout()
                     if (::voiceSession.isInitialized) {
                         voiceSession.stop()
                     }

@@ -3,6 +3,7 @@ package it.x8k.voya.core
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class CombadgeController(
     private val speechInput: SpeechInput,
@@ -15,10 +16,15 @@ class CombadgeController(
     private val ioExecutor: Executor,
     private val callbackExecutor: Executor,
 ) {
+    data class SessionToken internal constructor(internal val id: Long)
+
+    private val stateLock = Any()
     private val listening = AtomicBoolean(false)
     private val bargeInListening = AtomicBoolean(false)
     private val notificationReadAllowed = AtomicBoolean(false)
     private val speechGeneration = AtomicInteger(0)
+    private val sessionSequence = AtomicLong(0)
+    private var currentSession: SessionToken? = null
 
     @Volatile
     private var speaking = false
@@ -27,62 +33,132 @@ class CombadgeController(
     private var bargeInTriggered = false
 
     private val sessionSpeechOutput = object : SpeechOutput {
-        override fun speak(text: String) = speakWithBargeIn(text)
+        override fun speak(text: String) {
+            synchronized(stateLock) {
+                val token = currentSession ?: return
+                speakWithBargeInLocked(text, token)
+            }
+        }
+
         override fun stop() = interrupt()
     }
     private val directiveHandler = directiveHandlerFactory(sessionSpeechOutput)
 
-    fun captureNotificationInteraction(): Boolean = notificationWindow.consume()
-
-    fun onCombadgePressed() {
-        onCombadgePressed(captureNotificationInteraction())
+    fun captureNotificationInteraction(): Boolean = synchronized(stateLock) {
+        if (listening.get()) false else notificationWindow.consume()
     }
 
-    fun onCombadgePressed(allowNotificationRead: Boolean) {
-        if (!listening.compareAndSet(false, true)) {
-            return
+    fun onCombadgePressed(): SessionToken? = synchronized(stateLock) {
+        if (listening.get()) {
+            return@synchronized null
         }
-        resetSpeech()
+        startSessionLocked(notificationWindow.consume())
+    }
+
+    fun onCombadgePressed(allowNotificationRead: Boolean): SessionToken? = synchronized(stateLock) {
+        if (listening.get()) {
+            return@synchronized null
+        }
+        startSessionLocked(allowNotificationRead)
+    }
+
+    private fun startSessionLocked(allowNotificationRead: Boolean): SessionToken {
+        val token = SessionToken(sessionSequence.incrementAndGet())
+        currentSession = token
+        listening.set(true)
+        resetSpeechLocked()
         val inputGeneration = speechGeneration.get()
         notificationReadAllowed.set(allowNotificationRead && store.hasUnread())
         speechInput.startListening(
-            onTranscript = { transcript ->
-                if (inputGeneration == speechGeneration.get()) {
-                    listening.set(false)
-                    onTranscript(transcript)
-                }
-            },
-            onError = {
-                if (inputGeneration == speechGeneration.get()) {
-                    listening.set(false)
-                    notificationReadAllowed.set(false)
-                    speak("Non ho capito. Riprova.")
-                }
-            },
+            onTranscript = { transcript -> completeCommand(token, inputGeneration, transcript) },
+            onError = { failCommand(token, inputGeneration) },
         )
+        return token
     }
 
+    private fun completeCommand(token: SessionToken, inputGeneration: Int, transcript: String) {
+        synchronized(stateLock) {
+            if (!isCurrentCommandLocked(token, inputGeneration)) {
+                return@synchronized
+            }
+            listening.set(false)
+            handleTranscriptLocked(transcript, token)
+        }
+    }
+
+    private fun failCommand(token: SessionToken, inputGeneration: Int) {
+        synchronized(stateLock) {
+            if (!isCurrentCommandLocked(token, inputGeneration)) {
+                return@synchronized
+            }
+            listening.set(false)
+            notificationReadAllowed.set(false)
+            speak("Non ho capito. Riprova.", token, speechGeneration.get())
+        }
+    }
+
+    private fun isCurrentCommandLocked(token: SessionToken, inputGeneration: Int): Boolean =
+        currentSession == token && inputGeneration == speechGeneration.get()
+
     fun onTranscript(transcript: String) {
-        val wasListening = listening.getAndSet(false)
-        if (wasListening || speaking || bargeInListening.get()) {
-            resetSpeech()
+        synchronized(stateLock) {
+            val wasListening = listening.getAndSet(false)
+            if (wasListening || speaking || bargeInListening.get()) {
+                resetSpeechLocked()
+            } else {
+                speechGeneration.incrementAndGet()
+            }
+            val token = SessionToken(sessionSequence.incrementAndGet())
+            currentSession = token
+            handleTranscriptLocked(transcript, token)
+        }
+    }
+
+    private fun handleTranscriptLocked(transcript: String, token: SessionToken) {
+        if (currentSession != token) {
+            return
         }
         val allowNotificationRead = notificationReadAllowed.getAndSet(false)
         when (val command = policy.evaluate(transcript)) {
-            is VoiceCommand.Assistant -> interpret(command.command, allowNotificationRead)
-            VoiceCommand.RequestCommand -> speak("Dimmi il comando.")
+            is VoiceCommand.Assistant -> interpret(
+                command.command,
+                allowNotificationRead,
+                token,
+                speechGeneration.get(),
+            )
+            VoiceCommand.RequestCommand -> speak("Dimmi il comando.", token, speechGeneration.get())
         }
     }
 
     fun interrupt() {
-        stopInternal(stopSharedOutput = true)
+        synchronized(stateLock) {
+            stopInternalLocked(stopSharedOutput = true)
+        }
     }
 
     fun stop() {
-        stopInternal(stopSharedOutput = speaking)
+        synchronized(stateLock) {
+            stopInternalLocked(stopSharedOutput = speaking)
+        }
     }
 
-    private fun stopInternal(stopSharedOutput: Boolean) {
+    fun currentSessionToken(): SessionToken? = synchronized(stateLock) {
+        currentSession
+    }
+
+    fun isCurrentSession(token: SessionToken): Boolean = synchronized(stateLock) {
+        currentSession == token
+    }
+
+    fun stopSession(token: SessionToken): Boolean = synchronized(stateLock) {
+        if (currentSession != token) {
+            return@synchronized false
+        }
+        stopInternalLocked(stopSharedOutput = speaking)
+        true
+    }
+
+    private fun stopInternalLocked(stopSharedOutput: Boolean) {
         val wasSpeaking = speaking
         listening.set(false)
         notificationReadAllowed.set(false)
@@ -90,13 +166,14 @@ class CombadgeController(
         bargeInListening.set(false)
         bargeInTriggered = false
         speechGeneration.incrementAndGet()
+        currentSession = null
         speechInput.stop()
         if (stopSharedOutput || wasSpeaking) {
             speechOutput.stop()
         }
     }
 
-    private fun resetSpeech() {
+    private fun resetSpeechLocked() {
         speaking = false
         bargeInListening.set(false)
         bargeInTriggered = false
@@ -105,10 +182,14 @@ class CombadgeController(
         speechOutput.stop()
     }
 
-    private fun interpret(command: String, allowNotificationRead: Boolean) {
-        val requestGeneration = speechGeneration.get()
+    private fun interpret(
+        command: String,
+        allowNotificationRead: Boolean,
+        token: SessionToken,
+        requestGeneration: Int,
+    ) {
         ioExecutor.execute {
-            if (requestGeneration != speechGeneration.get()) {
+            if (!isCurrentRequest(token, requestGeneration)) {
                 return@execute
             }
             try {
@@ -120,7 +201,7 @@ class CombadgeController(
                         allowNotificationRead = canReadNotification,
                     ),
                 )
-                if (requestGeneration != speechGeneration.get()) {
+                if (!isCurrentRequest(token, requestGeneration)) {
                     return@execute
                 }
                 if (directive == AssistantDirective.ReadLatestNotification && !canReadNotification) {
@@ -128,37 +209,62 @@ class CombadgeController(
                         AssistantDirective.Speak(
                             "Per leggere la notifica, premi il pulsante entro 4 secondi dal segnale.",
                         ),
+                        token,
+                        requestGeneration,
                     )
                 } else {
-                    dispatch(directive)
+                    dispatch(directive, token, requestGeneration)
                 }
             } catch (error: AssistantException) {
-                if (requestGeneration == speechGeneration.get()) {
-                    speak(error.userMessage ?: "Il servizio Mistral non è raggiungibile.")
+                if (isCurrentRequest(token, requestGeneration)) {
+                    speak(
+                        error.userMessage ?: "Il servizio Mistral non è raggiungibile.",
+                        token,
+                        requestGeneration,
+                    )
                 }
             }
         }
     }
 
-    private fun dispatch(directive: AssistantDirective) {
-        val generation = speechGeneration.get()
+    private fun isCurrentRequest(token: SessionToken, requestGeneration: Int): Boolean =
+        synchronized(stateLock) {
+            isCurrentRequestLocked(token, requestGeneration)
+        }
+
+    private fun isCurrentRequestLocked(token: SessionToken, requestGeneration: Int): Boolean =
+        currentSession == token && requestGeneration == speechGeneration.get()
+
+    private fun dispatch(
+        directive: AssistantDirective,
+        token: SessionToken,
+        requestGeneration: Int,
+    ) {
         callbackExecutor.execute {
-            if (generation == speechGeneration.get()) {
+            synchronized(stateLock) {
+                if (!isCurrentRequestLocked(token, requestGeneration)) {
+                    return@synchronized
+                }
                 directiveHandler.handle(directive)
             }
         }
     }
 
-    private fun speak(text: String) {
-        val generation = speechGeneration.get()
+    private fun speak(text: String, token: SessionToken, requestGeneration: Int) {
         callbackExecutor.execute {
-            if (generation == speechGeneration.get()) {
+            synchronized(stateLock) {
+                if (!isCurrentRequestLocked(token, requestGeneration)) {
+                    return@synchronized
+                }
                 sessionSpeechOutput.speak(text)
             }
         }
     }
 
-    private fun speakWithBargeIn(text: String) {
+    private fun speakWithBargeInLocked(text: String, token: SessionToken) {
+        if (currentSession != token) {
+            return
+        }
         val sanitized = SpeechTextSanitizer.sanitize(text)
         if (sanitized.isEmpty()) {
             return
@@ -172,83 +278,99 @@ class CombadgeController(
         try {
             speechOutput.speak(
                 sanitized,
-                onStart = { onSpeechStart(generation) },
-                onFinish = { onSpeechFinish(generation) },
+                onStart = { onSpeechStart(token, generation) },
+                onFinish = { onSpeechFinish(token, generation) },
             )
         } catch (_: Exception) {
-            onSpeechFinish(generation)
+            onSpeechFinish(token, generation)
         }
     }
 
-    private fun onSpeechStart(generation: Int) {
-        if (generation != speechGeneration.get() || !speaking || listening.get()) {
-            return
-        }
-        startBargeIn(generation)
-    }
-
-    private fun onSpeechFinish(generation: Int) {
-        if (generation != speechGeneration.get()) {
-            return
-        }
-        speaking = false
-        if (!bargeInTriggered && bargeInListening.getAndSet(false)) {
-            speechInput.stop()
-        }
-    }
-
-    private fun startBargeIn(generation: Int) {
-        if (!bargeInListening.compareAndSet(false, true)) {
-            return
-        }
-        bargeInTriggered = false
-        try {
-            speechInput.startListening(
-                onTranscript = { transcript -> onBargeInTranscript(generation, transcript) },
-                onPartialTranscript = { transcript -> onBargeInPartial(generation, transcript) },
-                onError = { onBargeInError(generation) },
-            )
-        } catch (_: Exception) {
-            onBargeInError(generation)
-        }
-    }
-
-    private fun onBargeInPartial(generation: Int, transcript: String) {
-        if (!isCurrentBargeIn(generation) || !WakeWordDetector.containsWakeWord(transcript)) {
-            return
-        }
-        stopTalking(generation)
-    }
-
-    private fun onBargeInTranscript(generation: Int, transcript: String) {
-        if (generation != speechGeneration.get() ||
-            !bargeInListening.compareAndSet(true, false)
-        ) {
-            return
-        }
-        val shouldHandle = bargeInTriggered || WakeWordDetector.containsWakeWord(transcript)
-        bargeInTriggered = false
-        if (shouldHandle) {
-            if (speaking) {
-                speaking = false
-                speechOutput.stop()
+    private fun onSpeechStart(token: SessionToken, generation: Int) {
+        synchronized(stateLock) {
+            if (!isCurrentSpeechLocked(token, generation) || !speaking || listening.get()) {
+                return@synchronized
             }
-            onTranscript(transcript)
-        } else if (speaking && generation == speechGeneration.get()) {
-            startBargeIn(generation)
+            startBargeIn(token, generation)
         }
     }
 
-    private fun onBargeInError(generation: Int) {
-        if (generation != speechGeneration.get()) {
-            return
+    private fun onSpeechFinish(token: SessionToken, generation: Int) {
+        synchronized(stateLock) {
+            if (!isCurrentSpeechLocked(token, generation)) {
+                return@synchronized
+            }
+            speaking = false
+            if (!bargeInTriggered && bargeInListening.getAndSet(false)) {
+                speechInput.stop()
+            }
         }
-        bargeInListening.set(false)
-        bargeInTriggered = false
     }
 
-    private fun stopTalking(generation: Int) {
-        if (generation != speechGeneration.get()) {
+    private fun startBargeIn(token: SessionToken, generation: Int) {
+        synchronized(stateLock) {
+            if (!isCurrentSpeechLocked(token, generation) ||
+                !bargeInListening.compareAndSet(false, true)
+            ) {
+                return@synchronized
+            }
+            bargeInTriggered = false
+            try {
+                speechInput.startListening(
+                    onTranscript = { transcript -> onBargeInTranscript(token, generation, transcript) },
+                    onPartialTranscript = { transcript -> onBargeInPartial(token, generation, transcript) },
+                    onError = { onBargeInError(token, generation) },
+                )
+            } catch (_: Exception) {
+                onBargeInError(token, generation)
+            }
+        }
+    }
+
+    private fun onBargeInPartial(token: SessionToken, generation: Int, transcript: String) {
+        synchronized(stateLock) {
+            if (!isCurrentBargeInLocked(token, generation) ||
+                !WakeWordDetector.containsWakeWord(transcript)
+            ) {
+                return@synchronized
+            }
+            stopTalkingLocked(token, generation)
+        }
+    }
+
+    private fun onBargeInTranscript(token: SessionToken, generation: Int, transcript: String) {
+        synchronized(stateLock) {
+            if (!isCurrentSpeechLocked(token, generation) ||
+                !bargeInListening.compareAndSet(true, false)
+            ) {
+                return@synchronized
+            }
+            val shouldHandle = bargeInTriggered || WakeWordDetector.containsWakeWord(transcript)
+            bargeInTriggered = false
+            if (shouldHandle) {
+                if (speaking) {
+                    speaking = false
+                    speechOutput.stop()
+                }
+                handleTranscriptLocked(transcript, token)
+            } else if (speaking && isCurrentSpeechLocked(token, generation)) {
+                startBargeIn(token, generation)
+            }
+        }
+    }
+
+    private fun onBargeInError(token: SessionToken, generation: Int) {
+        synchronized(stateLock) {
+            if (!isCurrentSpeechLocked(token, generation)) {
+                return@synchronized
+            }
+            bargeInListening.set(false)
+            bargeInTriggered = false
+        }
+    }
+
+    private fun stopTalkingLocked(token: SessionToken, generation: Int) {
+        if (!isCurrentSpeechLocked(token, generation)) {
             return
         }
         bargeInTriggered = true
@@ -258,6 +380,9 @@ class CombadgeController(
         }
     }
 
-    private fun isCurrentBargeIn(generation: Int): Boolean =
-        generation == speechGeneration.get() && bargeInListening.get()
+    private fun isCurrentSpeechLocked(token: SessionToken, generation: Int): Boolean =
+        currentSession == token && generation == speechGeneration.get()
+
+    private fun isCurrentBargeInLocked(token: SessionToken, generation: Int): Boolean =
+        isCurrentSpeechLocked(token, generation) && bargeInListening.get()
 }
