@@ -110,13 +110,17 @@ class CombadgeService : Service() {
         )
         return Notification.Builder(this, BrezzaNotifications.COMBADGE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brezza)
-            .setContentTitle("Brezza combadge attivo")
-            .setContentText("Usa Parla per simulare il pulsante del combadge")
+            .setContentTitle(getString(R.string.combadge_notification_title))
+            .setContentText(getString(R.string.combadge_notification_text))
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(openApp)
-            .addAction(Notification.Action.Builder(null, "Parla", listen).build())
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .addAction(
+                Notification.Action.Builder(null, getString(R.string.speak_action), listen).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(null, getString(R.string.stop_action), stop).build(),
+            )
             .build()
     }
 

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Brezza</string>
+    <string name="app_title">Brezza Compute</string>
+    <string name="initial_status">Prova la modalità demo oppure collega il backend Mistral</string>
+    <string name="notifications_permission">Abilita accesso notifiche</string>
+    <string name="activate_combadge">Attiva combadge</string>
+    <string name="deactivate_combadge">Disattiva combadge</string>
+    <string name="combadge_started">Combadge attivo; usa Parla nella notifica persistente</string>
+    <string name="simulate_signal_notification">Simula notifica Signal</string>
+    <string name="demo_notification_received">Notifica demo ricevuta; il contenuto non è stato letto</string>
+    <string name="simulate_combadge_button">Simula pulsante combadge</string>
+    <string name="listening_started">Ascolto avviato</string>
+    <string name="read_latest_test">Leggi ultima notifica (test)</string>
+    <string name="no_notifications">Nessuna notifica ricevuta</string>
+    <string name="command_hint">Compute chiama +39 333 123 4567</string>
+    <string name="send_test_command">Invia comando di test</string>
+    <string name="command_empty">Inserisci un comando</string>
+    <string name="command_sent">Comando inviato</string>
+    <string name="demo_mode">Demo locale senza Mistral</string>
+    <string name="backend_url_hint">URL backend HTTPS o loopback</string>
+    <string name="permissions_denied">Permessi microfono o notifiche negati</string>
+    <string name="latest_notification_format">Ultima: %1$s\n%2$s\n%3$s</string>
+    <string name="notification_read_state">Letta</string>
+    <string name="notification_unread_state">In attesa: di\' leggi</string>
+    <string name="confirm_phone_title">Confermi l\'apertura del dialer?</string>
+    <string name="confirm_signal_title">Confermi l\'apertura della chat Signal?</string>
+    <string name="confirmation_number_format">%1$s\n\n%2$s</string>
+    <string name="open_dialer">Apri dialer</string>
+    <string name="open_signal">Apri Signal</string>
+    <string name="cancel">Annulla</string>
+    <string name="no_app_available">Nessuna app disponibile per questa azione</string>
+    <string name="call_confirmation_title">Conferma richiesta Brezza</string>
+    <string name="confirm_phone_message">Tocca per aprire il dialer e confermare</string>
+    <string name="confirm_signal_message">Tocca per aprire la chat Signal e avviare la chiamata</string>
+    <string name="combadge_notification_title">Brezza combadge attivo</string>
+    <string name="combadge_notification_text">Usa Parla per simulare il pulsante del combadge</string>
+    <string name="speak_action">Parla</string>
+    <string name="stop_action">Stop</string>
+    <string name="combadge_channel">Combadge</string>
+    <string name="calls_channel">Conferme chiamata</string>
+</resources>

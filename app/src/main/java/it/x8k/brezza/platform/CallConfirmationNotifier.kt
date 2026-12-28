@@ -26,13 +26,13 @@ class CallConfirmationNotifier(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val message = if (request.channel == CallChannel.PHONE) {
-            "Tocca per aprire il dialer e confermare"
+            context.getString(R.string.confirm_phone_message)
         } else {
-            "Tocca per aprire la chat Signal e avviare la chiamata"
+            context.getString(R.string.confirm_signal_message)
         }
         val notification = Notification.Builder(context, BrezzaNotifications.CALL_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brezza)
-            .setContentTitle("Conferma richiesta Brezza")
+            .setContentTitle(context.getString(R.string.call_confirmation_title))
             .setContentText(message)
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

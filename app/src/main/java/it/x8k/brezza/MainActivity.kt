@@ -65,11 +65,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        combadgeButton.text = if (CombadgeService.isRunning) {
-            "Disattiva combadge"
-        } else {
-            "Attiva combadge"
-        }
+        combadgeButton.text = getString(
+            if (CombadgeService.isRunning) R.string.deactivate_combadge else R.string.activate_combadge,
+        )
         container.store.latest()?.let { showLatest(it.notification) }
     }
 
@@ -95,7 +93,7 @@ class MainActivity : Activity() {
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
             action?.invoke()
         } else {
-            statusText.text = "Permessi microfono o notifiche negati"
+            statusText.text = getString(R.string.permissions_denied)
         }
     }
 
@@ -106,33 +104,33 @@ class MainActivity : Activity() {
             setPadding(dp(24), dp(24), dp(24), dp(24))
         }
         layout.addView(TextView(this).apply {
-            text = "Brezza Compute"
+            text = getString(R.string.app_title)
             textSize = 28f
             gravity = Gravity.CENTER
         })
         statusText = TextView(this).apply {
-            text = "Prova la modalità demo oppure collega il backend Mistral"
+            text = getString(R.string.initial_status)
             textSize = 16f
             setPadding(0, dp(16), 0, dp(16))
         }
         layout.addView(statusText)
-        layout.addView(actionButton("Abilita accesso notifiche") {
+        layout.addView(actionButton(R.string.notifications_permission) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
-        combadgeButton = actionButton("Attiva combadge") {
+        combadgeButton = actionButton(R.string.activate_combadge) {
             if (CombadgeService.isRunning) {
                 stopService(Intent(this, CombadgeService::class.java))
-                combadgeButton.text = "Attiva combadge"
+                combadgeButton.text = getString(R.string.activate_combadge)
             } else {
                 withPermissions {
                     startForegroundService(Intent(this, CombadgeService::class.java))
-                    combadgeButton.text = "Disattiva combadge"
-                    statusText.text = "Combadge attivo; usa Parla nella notifica persistente"
+                    combadgeButton.text = getString(R.string.deactivate_combadge)
+                    statusText.text = getString(R.string.combadge_started)
                 }
             }
         }
         layout.addView(combadgeButton)
-        layout.addView(actionButton("Simula notifica Signal") {
+        layout.addView(actionButton(R.string.simulate_signal_notification) {
             container.notificationCenter.accept(
                 IncomingNotification(
                     id = "demo-${System.currentTimeMillis()}",
@@ -142,9 +140,9 @@ class MainActivity : Activity() {
                     postedAt = System.currentTimeMillis(),
                 ),
             )
-            statusText.text = "Notifica demo ricevuta; il contenuto non è stato letto"
+            statusText.text = getString(R.string.demo_notification_received)
         })
-        layout.addView(actionButton("Simula pulsante combadge") {
+        layout.addView(actionButton(R.string.simulate_combadge_button) {
             withPermissions {
                 if (CombadgeService.isRunning) {
                     startService(
@@ -154,40 +152,40 @@ class MainActivity : Activity() {
                 } else {
                     controller.onCombadgePressed()
                 }
-                statusText.text = "Ascolto avviato"
+                statusText.text = getString(R.string.listening_started)
             }
         })
-        layout.addView(actionButton("Leggi ultima notifica (test)") {
+        layout.addView(actionButton(R.string.read_latest_test) {
             controller.onTranscript(if (container.store.hasUnread()) "leggi" else "Compute leggi")
         })
         latestText = TextView(this).apply {
-            text = "Nessuna notifica ricevuta"
+            text = getString(R.string.no_notifications)
             textSize = 16f
             setPadding(0, dp(16), 0, dp(16))
         }
         layout.addView(latestText)
         commandInput = EditText(this).apply {
-            hint = "Compute chiama +39 333 123 4567"
+            hint = getString(R.string.command_hint)
             setSingleLine(true)
         }
         layout.addView(commandInput)
-        layout.addView(actionButton("Invia comando di test") {
+        layout.addView(actionButton(R.string.send_test_command) {
             saveSettings()
             val command = commandInput.text.toString().trim()
             if (command.isEmpty()) {
-                statusText.text = "Inserisci un comando"
+                statusText.text = getString(R.string.command_empty)
             } else {
                 controller.onTranscript(command)
-                statusText.text = "Comando inviato"
+                statusText.text = getString(R.string.command_sent)
             }
         })
         demoSwitch = Switch(this).apply {
-            text = "Demo locale senza Mistral"
+            text = getString(R.string.demo_mode)
             isChecked = preferences.getBoolean(SettingsAssistantGatewayProvider.KEY_DEMO_MODE, true)
         }
         layout.addView(demoSwitch)
         backendInput = EditText(this).apply {
-            hint = "URL backend HTTPS o loopback"
+            hint = getString(R.string.backend_url_hint)
             setSingleLine(true)
             setText(
                 preferences.getString(
@@ -203,15 +201,23 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun actionButton(label: String, action: () -> Unit): Button = Button(this).apply {
-        text = label
+    private fun actionButton(label: Int, action: () -> Unit): Button = Button(this).apply {
+        text = getString(label)
         setOnClickListener { action() }
     }
 
     private fun showLatest(notification: IncomingNotification) {
         val read = container.store.latest()?.read == true
-        latestText.text = "Ultima: ${notification.title.ifBlank { notification.packageName }}\n" +
-            "${notification.packageName}\n${if (read) "Letta" else "In attesa: di' leggi"}"
+        val source = notification.title.ifBlank { notification.packageName }
+        val state = getString(
+            if (read) R.string.notification_read_state else R.string.notification_unread_state,
+        )
+        latestText.text = getString(
+            R.string.latest_notification_format,
+            source,
+            notification.packageName,
+            state,
+        )
     }
 
     private fun saveSettings() {

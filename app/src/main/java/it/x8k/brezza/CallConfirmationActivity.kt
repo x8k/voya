@@ -30,22 +30,26 @@ class CallConfirmationActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(48, 48, 48, 48)
         }
-        val title = if (channel == CallChannel.PHONE) {
-            "Confermi l’apertura del dialer?"
-        } else {
-            "Confermi l’apertura della chat Signal?"
-        }
+        val title = getString(
+            if (channel == CallChannel.PHONE) {
+                R.string.confirm_phone_title
+            } else {
+                R.string.confirm_signal_title
+            },
+        )
         layout.addView(TextView(this).apply {
-            text = "$title\n\n${phoneNumber.value}"
+            text = getString(R.string.confirmation_number_format, title, phoneNumber.value)
             textSize = 20f
             gravity = Gravity.CENTER
         })
         layout.addView(Button(this).apply {
-            text = if (channel == CallChannel.PHONE) "Apri dialer" else "Apri Signal"
+            text = getString(
+                if (channel == CallChannel.PHONE) R.string.open_dialer else R.string.open_signal,
+            )
             setOnClickListener { openCallChannel(channel, phoneNumber) }
         })
         layout.addView(Button(this).apply {
-            text = "Annulla"
+            text = getString(R.string.cancel)
             setOnClickListener { finish() }
         })
         setContentView(layout)
@@ -61,7 +65,7 @@ class CallConfirmationActivity : Activity() {
             startActivity(callIntent)
             finish()
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Nessuna app disponibile per questa azione", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.no_app_available), Toast.LENGTH_LONG).show()
         }
     }
 
