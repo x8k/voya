@@ -8,6 +8,7 @@ Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite
 - Accesso notifiche concesso a Brezza.
 - Microfono e notifiche app concessi.
 - Servizio recognition Android disponibile per la prova vocale.
+- Ruolo **Digital assistant app** concesso a Brezza e permesso `BLUETOOTH_CONNECT` per il badge.
 - Per Mistral reale: backend avviato e `adb reverse tcp:8080 tcp:8080` attivo.
 
 ## Notifiche
@@ -29,6 +30,18 @@ Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite
 - [ ] Senza wake word, un comando normale produce il prompt “Compute”.
 - [ ] Con backend spento, l'errore parlato è generico e non contiene dettagli della richiesta.
 
+## Digital assistant app e badge
+
+- [ ] Il pulsante **Imposta come Digital assistant app** mostra la richiesta di sistema e, dopo il consenso, il ruolo risulta attivo.
+- [ ] Senza ruolo concesso, un intent di attivazione non avvia il microfono.
+- [ ] `adb shell am start -n it.x8k.brezza/.AssistantActivity -a android.intent.action.ASSIST` apre la sessione.
+- [ ] `adb shell am start -n it.x8k.brezza/.AssistantActivity -a android.intent.action.VOICE_COMMAND` apre la sessione.
+- [ ] Con un badge HFP/BVRA, il pulsante attiva Brezza entro il timeout di sistema di circa 5 secondi.
+- [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato; **Interrompi** chiama `stopVoiceRecognition` e rilascia il routing audio.
+- [ ] Il fallback **Usa microfono del telefono** funziona senza badge.
+- [ ] Con schermo bloccato, l'attivazione mostra l'activity e non espone notifiche senza il comando esplicito “leggi”.
+- [ ] Su iOS non si presume la sostituzione di Siri: l'eventuale integration SiriKit/Shortcuts è un progetto separato.
+
 ## Audio e background
 
 - [ ] Avvio combadge dalla UI visibile riuscito su Android 17.
@@ -39,7 +52,7 @@ Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite
 
 ## Combadge reale — non eseguito
 
-- [ ] Identificare modello, profili Bluetooth e evento generato dal pulsante.
-- [ ] Mappare l'evento a `CombadgeController.onCombadgePressed()` tramite un adapter dedicato.
+- [ ] Identificare modello, profili Bluetooth e verificare se il pulsante invia realmente `AT+BVRA=1`.
+- [ ] Se non usa BVRA, mappare il suo evento proprietario a `CombadgeController.onCombadgePressed()` tramite un adapter dedicato.
 - [ ] Verificare latenza, riconnessione, batteria e comportamento con schermo spento.
 - [ ] Verificare che il routing audio non interagisca con le chiamate Phone/Signal in corso.

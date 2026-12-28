@@ -39,4 +39,15 @@
     <string name="stop_action">Stop</string>
     <string name="combadge_channel">Combadge</string>
     <string name="calls_channel">Conferme chiamata</string>
+    <string name="assistant_role_action">Imposta come Digital assistant app</string>
+    <string name="assistant_role_held">Digital assistant app attiva</string>
+    <string name="assistant_role_unavailable">Ruolo assistente non disponibile: apri le impostazioni voce</string>
+    <string name="assistant_role_required">Brezza non è l\'assistente predefinito. Aprila e concedi il ruolo Digital assistant app.</string>
+    <string name="assistant_connecting">Connessione al badge Bluetooth…</string>
+    <string name="assistant_listening">Ascolto: di\' Compute seguito dal comando</string>
+    <string name="assistant_bluetooth_error">Badge non disponibile o sessione voce occupata. Puoi usare il microfono del telefono.</string>
+    <string name="assistant_phone_microphone">Usa microfono del telefono</string>
+    <string name="assistant_open_main">Apri Brezza</string>
+    <string name="assistant_stop">Interrompi</string>
+    <string name="assistant_timeout">Sessione voce terminata</string>
 </resources>

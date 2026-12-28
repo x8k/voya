@@ -8,7 +8,9 @@ NotificationListenerService / notifica demo
   -> PendingNotificationStore + NotificationEventDispatcher
   -> CombadgeService -> doppio beep, senza TTS
 
-Pulsante simulato / input di test
+Pulsante simulato / input di test / Digital assistant app
+  -> MainActivity oppure AssistantActivity
+  -> HeadsetVoiceSession (HFP BVRA, SCO/BLE) se richiesta
   -> CombadgeController
   -> VoiceCommandPolicy
   -> DemoAssistantGateway oppure backend -> Mistral Function Calling
@@ -16,6 +18,8 @@ Pulsante simulato / input di test
   -> AppDirectiveHandler
   -> TTS oppure notifica di conferma chiamata
 ```
+
+`AssistantActivity` accetta soltanto `ACTION_ASSIST` e `ACTION_VOICE_COMMAND` e avvia il microfono solo se `ROLE_ASSISTANT` è concesso. `HeadsetVoiceSession` incapsula profile proxy HFP, ack `startVoiceRecognition`/`stopVoiceRecognition` e routing `AudioManager`; il fallback al microfono del telefono è una scelta esplicita dell'utente.
 
 ## Confini e SOLID
 

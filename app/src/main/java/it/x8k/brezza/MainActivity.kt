@@ -20,6 +20,7 @@ import it.x8k.brezza.combadge.CombadgeService
 import it.x8k.brezza.core.CombadgeController
 import it.x8k.brezza.core.IncomingNotification
 import it.x8k.brezza.platform.AndroidSpeechInput
+import it.x8k.brezza.platform.AssistantRoleManager
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var latestText: TextView
     private lateinit var combadgeButton: Button
+    private lateinit var assistantRoleButton: Button
     private lateinit var commandInput: EditText
     private lateinit var backendInput: EditText
     private lateinit var demoSwitch: Switch
@@ -67,6 +69,13 @@ class MainActivity : Activity() {
         super.onResume()
         combadgeButton.text = getString(
             if (CombadgeService.isRunning) R.string.deactivate_combadge else R.string.activate_combadge,
+        )
+        assistantRoleButton.text = getString(
+            if (AssistantRoleManager.isHeld(this)) {
+                R.string.assistant_role_held
+            } else {
+                R.string.assistant_role_action
+            },
         )
         container.store.latest()?.let { showLatest(it.notification) }
     }
@@ -117,6 +126,10 @@ class MainActivity : Activity() {
         layout.addView(actionButton(R.string.notifications_permission) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+        assistantRoleButton = actionButton(R.string.assistant_role_action) {
+            requestAssistantRole()
+        }
+        layout.addView(assistantRoleButton)
         combadgeButton = actionButton(R.string.activate_combadge) {
             if (CombadgeService.isRunning) {
                 stopService(Intent(this, CombadgeService::class.java))
@@ -199,6 +212,17 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(layout)
         })
+    }
+
+    private fun requestAssistantRole() {
+        if (AssistantRoleManager.isHeld(this)) {
+            statusText.text = getString(R.string.assistant_role_held)
+            return
+        }
+        if (!AssistantRoleManager.isAvailable(this)) {
+            statusText.text = getString(R.string.assistant_role_unavailable)
+        }
+        AssistantRoleManager.request(this)
     }
 
     private fun actionButton(label: Int, action: () -> Unit): Button = Button(this).apply {

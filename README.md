@@ -6,7 +6,8 @@ MVP Android per un assistente vocale in stile combadge. **Compute** interpreta i
 
 - Riceve nuove notifiche con `NotificationListenerService` e riproduce un doppio segnale sonoro, senza leggerne il contenuto.
 - Su comando **“leggi”**, con una notifica non letta in attesa, legge il testo tramite TTS.
-- Riconosce **“Compute”** dopo la pressione del pulsante simulato e interpreta comandi come:
+- Può essere impostata come **Digital assistant app**: gestisce `ACTION_ASSIST` e `ACTION_VOICE_COMMAND`, con ack `startVoiceRecognition`/`stopVoiceRecognition` e routing audio Bluetooth per il pulsante HFP/BVRA.
+- Riconosce **“Compute”** dopo la pressione del pulsante simulato o l'attivazione da assistente di sistema e interpreta comandi come:
   - `Compute chiama +39 333 123 4567`;
   - `Compute chiama su Signal +39 333 123 4567`.
 - Per Phone apre il dialer dopo conferma; per Signal apre la chat ufficiale `signal.me`, dalla quale l'utente avvia la chiamata.
@@ -14,12 +15,13 @@ MVP Android per un assistente vocale in stile combadge. **Compute** interpreta i
 
 ## Limiti deliberati dell'MVP
 
-- Il pulsante è **simulato**: manca ancora il mapping del modello specifico del combadge Bluetooth.
-- L'ascolto è push-to-talk, non una hotword sempre attiva. Android limita microfono e audio in background; il servizio va avviato dalla UI visibile.
+- Il pulsante demo è **simulato**. L'attivazione reale usa il ruolo Digital assistant app e gli intent di sistema, ma deve essere verificata sul badge: se non invia BVRA servirà comunque il suo protocollo specifico.
+- L'ascolto è push-to-talk, non una hotword sempre attiva. L'attivazione da badge apre la `AssistantActivity` visibile, anche sulla lockscreen, per rispettare le limitazioni Android su microfono e audio in background.
+- La compatibilità del badge con Siri non permette a Brezza di sostituire Siri su iOS: eventualmente servirà un'integrazione SiriKit/Shortcuts separata.
 - Phone non effettua chiamate silenziose: usa `ACTION_DIAL` e non richiede `CALL_PHONE`.
 - Signal non espone un'API pubblica per chiamate arbitrarie: nessuna automazione tramite accessibilità.
 - Le notifiche sono in memoria e vanno perse alla morte del processo. Vengono letti titolo e testo standard; formati messaging personalizzati possono richiedere mapper aggiuntivi.
-- L'audio Bluetooth usa il routing di sistema. La verifica con il combadge reale resta da fare.
+- La sessione HFP usa `BluetoothHeadset` e `AudioManager`; la verifica con il combadge reale resta da fare.
 - Proton è escluso da questo incremento.
 
 ## Requisiti
@@ -55,6 +57,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 8. Invia `Compute chiama su Signal +39 333 123 4567`: conferma e verifica l'apertura della chat Signal.
 
 Senza servizio combadge attivo, la UI permette comunque di testare comandi e lettura; il segnale sulle nuove notifiche richiede il servizio attivo.
+
+## Attivazione dal badge
+
+1. Apri Brezza e tocca **Imposta come Digital assistant app**, quindi concedi il ruolo di assistente predefinito.
+2. Collega il badge in HFP e premi il pulsante: se invia BVRA, Android avvia `ACTION_VOICE_COMMAND`.
+3. Brezza chiama `startVoiceRecognition(device)`, apre la sessione audio e avvia l'ascolto. Di' **“Compute”** seguito dal comando, oppure **“leggi”** con una notifica in attesa.
+4. **Interrompi** oppure il timeout di 60 secondi rilascia riconoscimento vocale e routing audio.
+
+Senza ruolo assistente concesso, `AssistantActivity` non attiva il microfono. Il pulsante **Usa microfono del telefono** permette di collaudare gli intent senza badge. Su iOS la compatibilità Siri del badge non è sufficiente: non esiste un equivalente del ruolo Android che sostituisca Siri.
+
+Riferimenti: [ruolo assistente Android](https://developer.android.com/reference/androidx/core/role/RoleManagerCompat), [flusso AOSP HFP](https://android.googlesource.com/platform/packages/apps/Bluetooth/+/main/src/com/android/bluetooth/hfp/HeadsetSystemInterface.java) e [BluetoothHeadset](https://developer.android.com/reference/android/bluetooth/BluetoothHeadset).
 
 ## Uso reale di Mistral
 
