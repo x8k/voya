@@ -90,6 +90,8 @@ class AndroidSpeechInputTest {
         val newListener = newRecognizer.listeners.single()
         newListener.onPartialResults(results("new partial"))
         newListener.onResults(results("new final"))
+        newListener.onResults(results("duplicate final"))
+        newListener.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
         looper.idle()
 
         assertEquals(
@@ -183,6 +185,22 @@ class AndroidSpeechInputTest {
     }
 
     @Test
+    fun stopDuringRecognizerSetupDestroysNeverStartedRecognizer() {
+        lateinit var input: AndroidSpeechInput
+        factory.onCreate = { input.stop() }
+        input = input()
+
+        start(input, "G1")
+        looper.idle()
+
+        val current = factory.controllers.single()
+        assertEquals(0, current.startCalls)
+        assertEquals(0, current.stopCalls)
+        assertEquals(1, current.destroyCalls)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
     fun unavailableReplacementDestroysPreviousRecognizer() {
         var available = true
         val input = input(recognitionAvailable = { available })
@@ -227,6 +245,27 @@ class AndroidSpeechInputTest {
     }
 
     @Test
+    fun closeDestroyFailureIsContainedAndRetried() {
+        val input = input()
+        start(input, "G1")
+        looper.runOneTask()
+        val oldRecognizer = factory.controllers.single()
+        oldRecognizer.destroyFailure = IllegalStateException("destroy failed")
+
+        input.close()
+        looper.idle()
+
+        assertEquals(1, oldRecognizer.destroyCalls)
+        assertTrue(events.isEmpty())
+
+        oldRecognizer.destroyFailure = null
+        input.close()
+        looper.idle()
+
+        assertEquals(2, oldRecognizer.destroyCalls)
+    }
+
+    @Test
     fun permissionErrorsAreGenerationScoped() {
         shadowOf(context).denyPermissions(Manifest.permission.RECORD_AUDIO)
         val input = input()
@@ -262,25 +301,63 @@ class AndroidSpeechInputTest {
     }
 
     @Test
-    fun startExceptionsAreGenerationScoped() {
+    fun startExceptionsDestroyRecognizerAndFenceLateCallbacks() {
         factory.startFailure = IllegalStateException("broken recognizer")
         val input = input()
         start(input, "G1")
         looper.runOneTask()
-        val oldRecognizer = factory.controllers.single()
+        val first = factory.controllers.single()
+        assertEquals(1, first.destroyCalls)
 
+        first.listeners.single().onResults(results("late final"))
         input.stop()
         looper.idle()
         assertTrue(events.isEmpty())
-        assertEquals(1, oldRecognizer.stopCalls)
+        assertEquals(0, first.stopCalls)
 
         start(input, "G2")
         looper.idle()
 
         assertEquals(listOf("G2:error"), events)
         assertEquals(2, factory.createCalls)
-        assertEquals(1, oldRecognizer.destroyCalls)
-        assertEquals(1, factory.controllers[1].startCalls)
+        val second = factory.controllers[1]
+        assertEquals(1, second.startCalls)
+        assertEquals(1, second.destroyCalls)
+
+        second.listeners.single().onResults(results("late final"))
+        second.listeners.single().onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        looper.idle()
+
+        assertEquals(listOf("G2:error"), events)
+    }
+
+    @Test
+    fun currentRecognizerErrorIsTerminal() {
+        val input = input()
+        start(input, "G1")
+        looper.runOneTask()
+        val listener = factory.controllers.single().listeners.single()
+
+        listener.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        listener.onResults(results("late final"))
+        listener.onPartialResults(results("late partial"))
+        looper.idle()
+
+        assertEquals(listOf("G1:error"), events)
+    }
+
+    @Test
+    fun blankFinalResultIsTerminalError() {
+        val input = input()
+        start(input, "G1")
+        looper.runOneTask()
+        val listener = factory.controllers.single().listeners.single()
+
+        listener.onResults(results("   "))
+        listener.onResults(results("late final"))
+        looper.idle()
+
+        assertEquals(listOf("G1:error"), events)
     }
 
     @Test

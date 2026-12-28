@@ -60,34 +60,32 @@ class AndroidSpeechInput internal constructor(
             if (!isCurrent(requestGeneration)) {
                 return@post
             }
-            try {
-                val previous = recognizer
-                previous?.destroy()
-                recognizer = null
-            } catch (_: Exception) {
-                postError(requestGeneration, onError)
+            if (!destroyRecognizer(recognizer)) {
+                failStart(requestGeneration, null, onError)
                 return@post
             }
-            if (!isCurrent(requestGeneration)) {
-                return@post
-            }
-            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                postError(requestGeneration, onError)
-                return@post
-            }
-            if (!recognitionAvailable()) {
-                postError(requestGeneration, onError)
-                return@post
-            }
+            var failedRecognizer: RecognizerController? = null
             try {
                 if (!isCurrent(requestGeneration)) {
                     return@post
                 }
-                val current = recognizerFactory.create()
-                    .also { recognizer = it }
-                current.setRecognitionListener(object : RecognitionListener {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    failStart(requestGeneration, null, onError)
+                    return@post
+                }
+                if (!recognitionAvailable()) {
+                    failStart(requestGeneration, null, onError)
+                    return@post
+                }
+                if (!isCurrent(requestGeneration)) {
+                    return@post
+                }
+                val created = recognizerFactory.create()
+                failedRecognizer = created
+                recognizer = created
+                created.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) = Unit
                     override fun onBeginningOfSpeech() = Unit
                     override fun onRmsChanged(rmsdB: Float) = Unit
@@ -111,13 +109,10 @@ class AndroidSpeechInput internal constructor(
                     override fun onResults(results: Bundle) {
                         val transcript = results.transcript()
                         mainHandler.post {
-                            if (!isCurrent(requestGeneration)) {
-                                return@post
-                            }
                             if (transcript.isNullOrBlank()) {
-                                onError()
+                                deliverError(requestGeneration, onError)
                             } else {
-                                onTranscript(transcript)
+                                deliverTranscript(requestGeneration, transcript, onTranscript)
                             }
                         }
                     }
@@ -129,11 +124,12 @@ class AndroidSpeechInput internal constructor(
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 }
                 if (!isCurrent(requestGeneration)) {
+                    destroyRecognizer(created)
                     return@post
                 }
-                current.startListening(intent)
+                created.startListening(intent)
             } catch (_: Exception) {
-                postError(requestGeneration, onError)
+                failStart(requestGeneration, failedRecognizer, onError)
             }
         }
     }
@@ -142,27 +138,83 @@ class AndroidSpeechInput internal constructor(
         val stopGeneration = generation.incrementAndGet()
         mainHandler.post {
             if (isCurrent(stopGeneration)) {
-                recognizer?.stopListening()
+                val current = recognizer
+                try {
+                    current?.stopListening()
+                } catch (_: Exception) {
+                    destroyRecognizer(current)
+                }
             }
         }
     }
 
     override fun close() {
-        if (closed.getAndSet(true)) {
-            return
+        if (!closed.getAndSet(true)) {
+            generation.incrementAndGet()
         }
-        generation.incrementAndGet()
         mainHandler.post {
-            recognizer?.destroy()
-            recognizer = null
+            destroyRecognizer(recognizer)
+        }
+    }
+
+    private fun failStart(
+        requestGeneration: Int,
+        failedRecognizer: RecognizerController?,
+        onError: () -> Unit,
+    ) {
+        val errorGeneration = requestGeneration + 1
+        val invalidated = !closed.get() &&
+            generation.compareAndSet(requestGeneration, errorGeneration)
+        destroyRecognizer(failedRecognizer)
+        if (invalidated) {
+            mainHandler.post {
+                if (isCurrent(errorGeneration)) {
+                    onError()
+                }
+            }
         }
     }
 
     private fun postError(requestGeneration: Int, onError: () -> Unit) {
         mainHandler.post {
-            if (isCurrent(requestGeneration)) {
-                onError()
+            deliverError(requestGeneration, onError)
+        }
+    }
+
+    private fun deliverError(requestGeneration: Int, onError: () -> Unit) {
+        if (!isCurrent(requestGeneration)) {
+            return
+        }
+        if (generation.compareAndSet(requestGeneration, requestGeneration + 1) && !closed.get()) {
+            onError()
+        }
+    }
+
+    private fun deliverTranscript(
+        requestGeneration: Int,
+        transcript: String,
+        onTranscript: (String) -> Unit,
+    ) {
+        if (!isCurrent(requestGeneration)) {
+            return
+        }
+        if (generation.compareAndSet(requestGeneration, requestGeneration + 1) && !closed.get()) {
+            onTranscript(transcript)
+        }
+    }
+
+    private fun destroyRecognizer(controller: RecognizerController?): Boolean {
+        if (controller == null) {
+            return true
+        }
+        return try {
+            controller.destroy()
+            if (recognizer === controller) {
+                recognizer = null
             }
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
