@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,3 +27,11 @@ jobs:
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
       - name: Verify Android
         run: ./gradlew --no-daemon test assembleDebug assembleRelease lintDebug lintRelease
+      - name: Publish installable debug APK
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: voya-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
