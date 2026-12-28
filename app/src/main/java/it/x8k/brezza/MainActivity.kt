@@ -3,24 +3,19 @@ package it.x8k.brezza
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
-import it.x8k.brezza.assistant.SettingsAssistantGatewayProvider
 import it.x8k.brezza.combadge.CombadgeService
 import it.x8k.brezza.core.CombadgeController
 import it.x8k.brezza.core.IncomingNotification
 import it.x8k.brezza.platform.AndroidSpeechInput
-import it.x8k.brezza.platform.AssistantRoleManager
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -31,17 +26,12 @@ class MainActivity : Activity() {
     private lateinit var controller: CombadgeController
     private lateinit var ioExecutor: ExecutorService
     private lateinit var statusText: TextView
+    private lateinit var configurationStatusText: TextView
     private lateinit var latestText: TextView
     private lateinit var combadgeButton: Button
-    private lateinit var assistantRoleButton: Button
     private lateinit var commandInput: EditText
-    private lateinit var backendInput: EditText
-    private lateinit var demoSwitch: Switch
     private lateinit var notificationListener: (IncomingNotification) -> Unit
     private var pendingPermissionAction: (() -> Unit)? = null
-    private val preferences: SharedPreferences by lazy {
-        getSharedPreferences(SettingsAssistantGatewayProvider.PREFERENCES_NAME, MODE_PRIVATE)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,13 +60,7 @@ class MainActivity : Activity() {
         combadgeButton.text = getString(
             if (CombadgeService.isRunning) R.string.deactivate_combadge else R.string.activate_combadge,
         )
-        assistantRoleButton.text = getString(
-            if (AssistantRoleManager.isHeld(this)) {
-                R.string.assistant_role_held
-            } else {
-                R.string.assistant_role_action
-            },
-        )
+        updateConfigurationStatus()
         container.store.latest()?.let { showLatest(it.notification) }
     }
 
@@ -123,13 +107,15 @@ class MainActivity : Activity() {
             setPadding(0, dp(16), 0, dp(16))
         }
         layout.addView(statusText)
-        layout.addView(actionButton(R.string.notifications_permission) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        layout.addView(actionButton(R.string.open_configuration) {
+            startActivity(Intent(this, ConfigurationActivity::class.java))
         })
-        assistantRoleButton = actionButton(R.string.assistant_role_action) {
-            requestAssistantRole()
+        configurationStatusText = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(16))
         }
-        layout.addView(assistantRoleButton)
+        layout.addView(configurationStatusText)
         combadgeButton = actionButton(R.string.activate_combadge) {
             if (CombadgeService.isRunning) {
                 stopService(Intent(this, CombadgeService::class.java))
@@ -183,7 +169,6 @@ class MainActivity : Activity() {
         }
         layout.addView(commandInput)
         layout.addView(actionButton(R.string.send_test_command) {
-            saveSettings()
             val command = commandInput.text.toString().trim()
             if (command.isEmpty()) {
                 statusText.text = getString(R.string.command_empty)
@@ -192,37 +177,10 @@ class MainActivity : Activity() {
                 statusText.text = getString(R.string.command_sent)
             }
         })
-        demoSwitch = Switch(this).apply {
-            text = getString(R.string.demo_mode)
-            isChecked = preferences.getBoolean(SettingsAssistantGatewayProvider.KEY_DEMO_MODE, true)
-        }
-        layout.addView(demoSwitch)
-        backendInput = EditText(this).apply {
-            hint = getString(R.string.backend_url_hint)
-            setSingleLine(true)
-            setText(
-                preferences.getString(
-                    SettingsAssistantGatewayProvider.KEY_BACKEND_URL,
-                    SettingsAssistantGatewayProvider.DEFAULT_BACKEND_URL,
-                ),
-            )
-        }
-        layout.addView(backendInput)
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(layout)
         })
-    }
-
-    private fun requestAssistantRole() {
-        if (AssistantRoleManager.isHeld(this)) {
-            statusText.text = getString(R.string.assistant_role_held)
-            return
-        }
-        if (!AssistantRoleManager.isAvailable(this)) {
-            statusText.text = getString(R.string.assistant_role_unavailable)
-        }
-        AssistantRoleManager.request(this)
     }
 
     private fun actionButton(label: Int, action: () -> Unit): Button = Button(this).apply {
@@ -244,14 +202,24 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun saveSettings() {
-        preferences.edit()
-            .putBoolean(SettingsAssistantGatewayProvider.KEY_DEMO_MODE, demoSwitch.isChecked)
-            .putString(
-                SettingsAssistantGatewayProvider.KEY_BACKEND_URL,
-                backendInput.text.toString().trim(),
-            )
-            .apply()
+    private fun updateConfigurationStatus() {
+        val settings = container.settingsStore.load()
+        val mode = getString(
+            if (settings.demoMode) R.string.config_demo_enabled else R.string.config_mistral_enabled,
+        )
+        val credential = getString(
+            if (container.credentialStore.hasCredential()) {
+                R.string.config_key_saved_short
+            } else {
+                R.string.config_key_missing_short
+            },
+        )
+        configurationStatusText.text = getString(
+            R.string.configuration_summary,
+            settings.modelId,
+            mode,
+            credential,
+        )
     }
 
     private fun withPermissions(action: () -> Unit) {

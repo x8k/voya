@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Brezza</string>
     <string name="app_title">Brezza Compute</string>
-    <string name="initial_status">Prova la modalità demo oppure collega il backend Mistral</string>
+    <string name="initial_status">Apri Configurazione per collegare direttamente Mistral</string>
     <string name="notifications_permission">Abilita accesso notifiche</string>
     <string name="activate_combadge">Attiva combadge</string>
     <string name="deactivate_combadge">Disattiva combadge</string>
@@ -17,8 +17,7 @@
     <string name="send_test_command">Invia comando di test</string>
     <string name="command_empty">Inserisci un comando</string>
     <string name="command_sent">Comando inviato</string>
-    <string name="demo_mode">Demo locale senza Mistral</string>
-    <string name="backend_url_hint">URL backend HTTPS o loopback</string>
+    <string name="demo_mode">Modalità demo locale (non chiama Mistral)</string>
     <string name="permissions_denied">Permessi microfono o notifiche negati</string>
     <string name="latest_notification_format">Ultima: %1$s\n%2$s\n%3$s</string>
     <string name="notification_read_state">Letta</string>
@@ -42,7 +41,7 @@
     <string name="assistant_role_action">Imposta come Digital assistant app</string>
     <string name="assistant_role_held">Digital assistant app attiva</string>
     <string name="assistant_role_unavailable">Ruolo assistente non disponibile: apri le impostazioni voce</string>
-    <string name="assistant_role_required">Brezza non è l\'assistente predefinito. Aprila e concedi il ruolo Digital assistant app.</string>
+    <string name="assistant_role_required">Brezza non è l\'assistente predefinito. Aprila e concedi il ruolo dalla pagina Configurazione.</string>
     <string name="assistant_connecting">Connessione al badge Bluetooth…</string>
     <string name="assistant_listening">Ascolto: di\' Compute seguito dal comando</string>
     <string name="assistant_bluetooth_error">Badge non disponibile o sessione voce occupata. Puoi usare il microfono del telefono.</string>
@@ -50,4 +49,30 @@
     <string name="assistant_open_main">Apri Brezza</string>
     <string name="assistant_stop">Interrompi</string>
     <string name="assistant_timeout">Sessione voce terminata</string>
+    <string name="open_configuration">Configurazione Mistral</string>
+    <string name="configuration_title">Configurazione</string>
+    <string name="configuration_description">Questa è l\'unica pagina delle impostazioni dell\'app. Brezza chiama direttamente le API Mistral, senza backend.</string>
+    <string name="configuration_summary">Modello: %1$s\n%2$s · %3$s</string>
+    <string name="config_api_key">Chiave API Mistral</string>
+    <string name="config_api_key_hint">Nuova chiave API (vuoto = mantieni quella salvata)</string>
+    <string name="config_key_not_configured">Chiave non configurata</string>
+    <string name="config_key_protected_keystore">Chiave salvata e cifrata con Android Keystore</string>
+    <string name="config_key_protected_strongbox">Chiave salvata e cifrata con Android Keystore e StrongBox</string>
+    <string name="config_endpoint">Endpoint API</string>
+    <string name="config_endpoint_hint">https://api.mistral.ai/v1/chat/completions</string>
+    <string name="config_model">Modello</string>
+    <string name="config_refresh_models">Aggiorna modelli dall\'endpoint</string>
+    <string name="config_models_updated">Elenco modelli aggiornato; salva per applicare.</string>
+    <string name="config_save">Salva configurazione</string>
+    <string name="config_remove_key">Rimuovi chiave salvata</string>
+    <string name="config_key_removed">Chiave rimossa da Android Keystore.</string>
+    <string name="config_saved">Configurazione salvata.</string>
+    <string name="config_key_required">Inserisci una chiave Mistral oppure attiva la modalità demo.</string>
+    <string name="config_operation_error">Operazione non completata. Controlla i dati e riprova.</string>
+    <string name="config_credential_error">Android Keystore non è disponibile. Sblocca il dispositivo e riprova.</string>
+    <string name="config_security_description">La chiave API non viene mai mostrata di nuovo: questo campo serve solo a inserirla o sostituirla. È cifrata con AES-GCM usando una chiave non esportabile in Android Keystore, con StrongBox quando disponibile. Backup, trasferimento dati, autofill e screenshot della pagina sono disabilitati.</string>
+    <string name="config_demo_enabled">Demo locale</string>
+    <string name="config_mistral_enabled">Mistral diretto</string>
+    <string name="config_key_saved_short">chiave salvata</string>
+    <string name="config_key_missing_short">chiave mancante</string>
 </resources>

@@ -2,10 +2,12 @@ package it.x8k.brezza
 
 import android.app.Application
 import android.content.Context
-import it.x8k.brezza.assistant.SettingsAssistantGatewayProvider
+import it.x8k.brezza.assistant.MistralAssistantGatewayProvider
+import it.x8k.brezza.assistant.SharedPreferencesMistralSettingsStore
 import it.x8k.brezza.core.InMemoryNotificationEventDispatcher
 import it.x8k.brezza.core.InMemoryPendingNotificationStore
 import it.x8k.brezza.core.NotificationCenter
+import it.x8k.brezza.platform.AndroidKeystoreCredentialStore
 import it.x8k.brezza.platform.AndroidSpeechOutput
 import it.x8k.brezza.platform.AppDirectiveHandler
 import it.x8k.brezza.platform.CallConfirmationNotifier
@@ -16,7 +18,9 @@ class AppContainer(context: Context) {
     val store = InMemoryPendingNotificationStore()
     val dispatcher = InMemoryNotificationEventDispatcher()
     val notificationCenter = NotificationCenter(store, dispatcher, appContext.packageName)
-    val gatewayProvider = SettingsAssistantGatewayProvider(appContext)
+    val credentialStore = AndroidKeystoreCredentialStore(appContext)
+    val settingsStore = SharedPreferencesMistralSettingsStore(appContext)
+    val gatewayProvider = MistralAssistantGatewayProvider(settingsStore, credentialStore)
     val speechOutput by lazy { AndroidSpeechOutput(appContext) }
     val alertPlayer by lazy { ToneAlertPlayer() }
     val callRequestNotifier by lazy { CallConfirmationNotifier(appContext) }

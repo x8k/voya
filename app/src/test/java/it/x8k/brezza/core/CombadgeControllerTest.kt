@@ -66,6 +66,19 @@ class CombadgeControllerTest {
         assertEquals(listOf("Il servizio Mistral non è raggiungibile."), spoken)
     }
 
+    @Test
+    fun configurationFailureProducesActionableError() {
+        val controller = controller(
+            AssistantGateway { _, _ ->
+                throw AssistantException("private details", "Configura la chiave in Configurazione.")
+            },
+        )
+
+        controller.onTranscript("Compute chiama 0212345678")
+
+        assertEquals(listOf("Configura la chiave in Configurazione."), spoken)
+    }
+
     private fun controller(gateway: AssistantGateway): CombadgeController = CombadgeController(
         speechInput = speechInput,
         gatewayProvider = AssistantGatewayProvider {

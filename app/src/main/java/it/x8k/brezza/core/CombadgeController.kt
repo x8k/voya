@@ -53,8 +53,8 @@ class CombadgeController(
                     AssistantContext(hasPendingNotification = store.hasUnread()),
                 )
                 dispatch(directive)
-            } catch (_: AssistantException) {
-                speak("Il servizio Mistral non è raggiungibile.")
+            } catch (error: AssistantException) {
+                speak(error.userMessage ?: "Il servizio Mistral non è raggiungibile.")
             }
         }
     }
