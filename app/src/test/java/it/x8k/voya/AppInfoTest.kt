@@ -12,16 +12,16 @@ class AppInfoTest {
     @Test
     fun apkFileNameIncludesVersionBuildAndDebugType() {
         assertEquals(
-            "voya_v0.1.0-1-debug.apk",
-            AppInfo.apkFileName("0.1.0", 1L, "debug"),
+            "voya_v0.4.0-20261228-d8913-4-debug.apk",
+            AppInfo.apkFileName("0.4.0", "20261228-d8913", 4L, "debug"),
         )
     }
 
     @Test
     fun apkFileNameIncludesReleaseType() {
         assertEquals(
-            "voya_v0.1.0-1-release.apk",
-            AppInfo.apkFileName("0.1.0", 1L, "release"),
+            "voya_v0.4.0-20261228-d8913-4-release.apk",
+            AppInfo.apkFileName("0.4.0", "20261228-d8913", 4L, "release"),
         )
     }
 }

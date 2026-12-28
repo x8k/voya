@@ -10,8 +10,8 @@ class CombadgeControllerTest {
     private val directExecutor = Executor { it.run() }
     private val store = InMemoryPendingNotificationStore()
     private val speechInput = FakeSpeechInput()
+    private val speechOutput = FakeSpeechOutput()
     private val directives = mutableListOf<AssistantDirective>()
-    private val spoken = mutableListOf<String>()
     private var gatewayCalls = 0
 
     @Test
@@ -24,7 +24,7 @@ class CombadgeControllerTest {
         )
 
         controller.onCombadgePressed()
-        speechInput.transcript("chiama 0212345678")
+        speechInput.commandTranscript("chiama 0212345678")
 
         assertEquals(1, gatewayCalls)
         assertEquals(listOf<AssistantDirective>(AssistantDirective.DialPhone("0212345678")), directives)
@@ -45,7 +45,7 @@ class CombadgeControllerTest {
         )
 
         controller.onCombadgePressed()
-        speechInput.transcript("leggi la notifica")
+        speechInput.commandTranscript("leggi la notifica")
 
         assertTrue(receivedContext?.allowNotificationRead == true)
         assertEquals(listOf<AssistantDirective>(AssistantDirective.ReadLatestNotification), directives)
@@ -67,7 +67,7 @@ class CombadgeControllerTest {
         assertEquals(1, gatewayCalls)
         assertFalse(receivedContext?.allowNotificationRead == true)
         assertEquals(
-            listOf<AssistantDirective>(
+            listOf(
                 AssistantDirective.Speak(
                     "Per leggere la notifica, premi il pulsante entro 4 secondi dal segnale.",
                 ),
@@ -93,7 +93,7 @@ class CombadgeControllerTest {
         )
 
         controller.onCombadgePressed()
-        speechInput.transcript("leggi")
+        speechInput.commandTranscript("leggi")
 
         assertFalse(receivedContext?.allowNotificationRead == true)
         assertEquals(1, gatewayCalls)
@@ -106,7 +106,7 @@ class CombadgeControllerTest {
 
         controller.onTranscript("   ")
 
-        assertEquals(listOf("Dimmi il comando."), spoken)
+        assertEquals(listOf("Dimmi il comando."), speechOutput.spoken)
         assertEquals(0, gatewayCalls)
         assertTrue(directives.isEmpty())
     }
@@ -119,7 +119,7 @@ class CombadgeControllerTest {
 
         controller.onTranscript("chiama 0212345678")
 
-        assertEquals(listOf("Il servizio Mistral non è raggiungibile."), spoken)
+        assertEquals(listOf("Il servizio Mistral non è raggiungibile."), speechOutput.spoken)
     }
 
     @Test
@@ -130,14 +130,147 @@ class CombadgeControllerTest {
             },
         )
 
-        controller.onTranscript("Compute chiama 0212345678")
+        controller.onTranscript("Computer chiama 0212345678")
 
-        assertEquals(listOf("Configura la chiave in Configurazione."), spoken)
+        assertEquals(listOf("Configura la chiave in Configurazione."), speechOutput.spoken)
+    }
+
+    @Test
+    fun spokenDirectiveIsSanitizedBeforeReachingSpeechOutput() {
+        val controller = controller(
+            AssistantGateway { _, _ -> AssistantDirective.Speak("**Pronto** ✅ :)") },
+        )
+
+        controller.onTranscript("stato")
+
+        assertEquals(listOf("Pronto"), speechOutput.spoken)
+    }
+
+    @Test
+    fun partialWakeWordStopsSpeechAndFinalTranscriptBecomesCommand() {
+        val controller = controller(commandGateway())
+        controller.onTranscript("stato")
+        assertEquals(1, speechInput.bargeInStarts)
+
+        speechInput.partialTranscript("Computer")
+
+        assertEquals(1, speechOutput.stopCalls)
+        speechInput.finalTranscript("Computer chiama 0212345678")
+
+        assertEquals(2, gatewayCalls)
+        assertEquals("chiama 0212345678", lastCommand)
+        assertEquals(AssistantDirective.DialPhone("0212345678"), directives.last())
+    }
+
+    @Test
+    fun finalOnlyWakeWordAlsoStopsSpeech() {
+        val controller = controller(commandGateway())
+        controller.onTranscript("stato")
+
+        speechInput.finalTranscript("Computer chiama 0212345678")
+
+        assertEquals(1, speechOutput.stopCalls)
+        assertEquals(2, gatewayCalls)
+        assertEquals("chiama 0212345678", lastCommand)
+    }
+
+    @Test
+    fun finalTranscriptWithoutWakeWordDoesNotStopSpeech() {
+        val controller = controller(commandGateway())
+        controller.onTranscript("stato")
+
+        speechInput.finalTranscript("testo senza wake word")
+
+        assertEquals(0, speechOutput.stopCalls)
+        assertEquals(1, gatewayCalls)
+        assertEquals(2, speechInput.bargeInStarts)
+    }
+
+    @Test
+    fun interruptDropsQueuedDirective() {
+        val callbacks = mutableListOf<Runnable>()
+        val controller = controller(
+            commandGateway(),
+            callbackExecutor = Executor { callbacks.add(it) },
+        )
+        controller.onTranscript("stato")
+        assertEquals(1, gatewayCalls)
+
+        controller.interrupt()
+        callbacks.forEach { it.run() }
+
+        assertTrue(directives.isEmpty())
+        assertTrue(speechOutput.spoken.isEmpty())
+    }
+
+    @Test
+    fun interruptDropsQueuedGatewayRequest() {
+        val requests = mutableListOf<Runnable>()
+        val controller = controller(
+            commandGateway(),
+            ioExecutor = Executor { requests.add(it) },
+        )
+        controller.onTranscript("stato")
+
+        controller.interrupt()
+        requests.forEach { it.run() }
+
+        assertEquals(0, gatewayCalls)
+        assertTrue(directives.isEmpty())
+    }
+
+    @Test
+    fun naturalSpeechFinishInvalidatesLateBargeInResult() {
+        val controller = controller(commandGateway())
+        controller.onTranscript("stato")
+        speechOutput.finishSpeech()
+
+        speechInput.finalTranscript("Computer chiama 0212345678")
+
+        assertEquals(1, gatewayCalls)
+        assertEquals(1, directives.size)
+    }
+
+    @Test
+    fun manualInterruptInvalidatesLateCommandRecognition() {
+        val controller = controller(commandGateway())
+        controller.onCombadgePressed()
+
+        controller.interrupt()
+        speechInput.commandTranscript("stato")
+
+        assertEquals(0, gatewayCalls)
+        assertTrue(directives.isEmpty())
+    }
+
+    @Test
+    fun manualInterruptInvalidatesLateRecognitionResults() {
+        val controller = controller(commandGateway())
+        controller.onTranscript("stato")
+
+        controller.interrupt()
+        speechInput.finalTranscript("Computer chiama 0212345678")
+
+        assertEquals(1, speechOutput.stopCalls)
+        assertEquals(1, gatewayCalls)
+    }
+
+    private var lastCommand: String? = null
+
+    private fun commandGateway() = AssistantGateway { command, _ ->
+        lastCommand = command
+        if (command == "stato") {
+            AssistantDirective.Speak("Risposta da interrompere")
+        } else {
+            AssistantDirective.DialPhone("0212345678")
+        }
     }
 
     private fun controller(
         gateway: AssistantGateway,
         window: NotificationInteractionWindow = NotificationInteractionWindow(),
+        ioExecutor: Executor = directExecutor,
+        callbackExecutor: Executor = directExecutor,
     ): CombadgeController {
         val countingGateway = AssistantGateway { command, context ->
             gatewayCalls += 1
@@ -146,32 +279,83 @@ class CombadgeControllerTest {
         return CombadgeController(
             speechInput = speechInput,
             gatewayProvider = AssistantGatewayProvider { countingGateway },
-            directiveHandler = DirectiveHandler { directives.add(it) },
-            speechOutput = SpeechOutput { spoken.add(it) },
+            directiveHandlerFactory = { output ->
+                DirectiveHandler { directive ->
+                    directives.add(directive)
+                    if (directive is AssistantDirective.Speak) {
+                        output.speak(directive.text)
+                    }
+                }
+            },
+            speechOutput = speechOutput,
             store = store,
             notificationWindow = window,
-            ioExecutor = directExecutor,
-            callbackExecutor = directExecutor,
+            ioExecutor = ioExecutor,
+            callbackExecutor = callbackExecutor,
         )
     }
 
     private class FakeSpeechInput : SpeechInput {
-        private var onTranscript: ((String) -> Unit)? = null
-        var started = false
+        private var commandCallback: ((String) -> Unit)? = null
+        private var finalCallback: ((String) -> Unit)? = null
+        private var partialCallback: ((String) -> Unit)? = null
+        var bargeInStarts = 0
 
         override fun startListening(onTranscript: (String) -> Unit, onError: () -> Unit) {
-            started = true
-            this.onTranscript = onTranscript
+            commandCallback = onTranscript
+        }
+
+        override fun startListening(
+            onTranscript: (String) -> Unit,
+            onPartialTranscript: (String) -> Unit,
+            onError: () -> Unit,
+        ) {
+            bargeInStarts += 1
+            finalCallback = onTranscript
+            partialCallback = onPartialTranscript
+        }
+
+        override fun stop() = Unit
+        override fun close() = Unit
+
+        fun commandTranscript(value: String) {
+            commandCallback?.invoke(value)
+        }
+
+        fun partialTranscript(value: String) {
+            partialCallback?.invoke(value)
+        }
+
+        fun finalTranscript(value: String) {
+            finalCallback?.invoke(value)
+        }
+    }
+
+    private class FakeSpeechOutput : SpeechOutput {
+        val spoken = mutableListOf<String>()
+        var stopCalls = 0
+        private var activeFinish: (() -> Unit)? = null
+
+        override fun speak(text: String) {
+            spoken.add(text)
+        }
+
+        override fun speak(text: String, onStart: () -> Unit, onFinish: () -> Unit) {
+            activeFinish?.invoke()
+            spoken.add(text)
+            activeFinish = onFinish
+            onStart()
         }
 
         override fun stop() {
-            started = false
+            stopCalls += 1
+            finishSpeech()
         }
 
-        override fun close() = Unit
-
-        fun transcript(value: String) {
-            onTranscript?.invoke(value)
+        fun finishSpeech() {
+            val callback = activeFinish
+            activeFinish = null
+            callback?.invoke()
         }
     }
 

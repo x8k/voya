@@ -22,8 +22,9 @@ class AppInfoActivity : Activity() {
             ?: unknown
         val versionName = packageInfo.versionName?.trim().orEmpty().ifEmpty { unknown }
         val versionCode = readVersionCode(packageInfo)
+        val buildVersion = BuildConfig.VOYA_BUILD_VERSION.trim().ifEmpty { unknown }
         val buildType = BuildConfig.BUILD_TYPE.trim().ifEmpty { unknown }
-        val apkFileName = AppInfo.apkFileName(versionName, versionCode, buildType)
+        val apkFileName = AppInfo.apkFileName(versionName, buildVersion, versionCode, buildType)
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -41,6 +42,7 @@ class AppInfoActivity : Activity() {
                 R.string.app_info_details,
                 appName,
                 versionName,
+                buildVersion,
                 versionCode,
                 buildType,
                 apkFileName,

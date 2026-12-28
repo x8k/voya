@@ -7,9 +7,15 @@ import it.x8k.voya.core.PhoneNumber
 import it.x8k.voya.core.SignalLinkBuilder
 import org.json.JSONObject
 
+internal class InvalidToolDirectiveException(
+    message: String,
+    userMessage: String? = null,
+) : AssistantException(message, userMessage)
+
 internal fun parseMistralResponse(
     payload: String,
     context: AssistantContext = AssistantContext(hasPendingNotification = false),
+    allowTools: Boolean = true,
 ): AssistantDirective {
     val root = try {
         JSONObject(payload)
@@ -20,17 +26,24 @@ internal fun parseMistralResponse(
     val message = choices.optJSONObject(0)?.optJSONObject("message") ?: throw invalidResponse()
     val toolCalls = message.optJSONArray("tool_calls")
     if (toolCalls != null && toolCalls.length() > 0) {
+        if (!allowTools) {
+            throw AssistantException("Unexpected Mistral tool in text-only response")
+        }
         val function = toolCalls.optJSONObject(0)?.optJSONObject("function") ?: throw invalidResponse()
+        val name = function.optString("name")
         val arguments = when (val raw = function.opt("arguments")) {
             is String -> try {
                 JSONObject(raw)
             } catch (_: Exception) {
+                if (name == "dial_phone" || name == "open_signal_chat") {
+                    throw InvalidToolDirectiveException("Invalid $name arguments")
+                }
                 throw invalidResponse()
             }
             is JSONObject -> raw
             else -> JSONObject()
         }
-        return when (val name = function.optString("name")) {
+        return when (name) {
             "read_latest_notification" -> {
                 if (!context.allowNotificationRead || !context.hasPendingNotification) {
                     throw AssistantException(
@@ -40,22 +53,22 @@ internal fun parseMistralResponse(
                 }
                 AssistantDirective.ReadLatestNotification
             }
-            "dial_phone" -> AssistantDirective.DialPhone(arguments.phoneNumber())
+            "dial_phone" -> AssistantDirective.DialPhone(arguments.phoneNumber("dial_phone"))
             "open_signal_chat" -> AssistantDirective.OpenSignalChat(arguments.signalPhoneNumber())
             else -> throw AssistantException("Unsupported Mistral tool: $name")
         }
     }
-    val content = (message.opt("content") as? String)?.trim().orEmpty()
+    val content = MistralMessageContent.text(message)
     return AssistantDirective.Speak(content.ifEmpty { "Non ho capito il comando." })
 }
 
-private fun JSONObject.phoneNumber(): String = PhoneNumber.parse(optString("number"))?.value
-    ?: throw AssistantException("Invalid phone number")
+private fun JSONObject.phoneNumber(toolName: String): String = PhoneNumber.parse(optString("number"))?.value
+    ?: throw InvalidToolDirectiveException("Invalid $toolName number")
 
 private fun JSONObject.signalPhoneNumber(): String {
-    val number = phoneNumber()
+    val number = phoneNumber("open_signal_chat")
     if (!number.startsWith("+")) {
-        throw AssistantException(
+        throw InvalidToolDirectiveException(
             "Invalid Signal phone number",
             SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE,
         )

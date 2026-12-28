@@ -47,7 +47,7 @@ class MainActivity : Activity() {
         controller = CombadgeController(
             speechInput = speechInput,
             gatewayProvider = container.gatewayProvider,
-            directiveHandler = container.directiveHandler,
+            directiveHandlerFactory = container.directiveHandlerFactory,
             speechOutput = container.speechOutput,
             store = container.store,
             notificationWindow = container.notificationWindow,
@@ -114,9 +114,16 @@ class MainActivity : Activity() {
         statusText = TextView(this).apply {
             text = getString(R.string.initial_status)
             textSize = 16f
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
             setPadding(0, dp(16), 0, dp(16))
         }
         layout.addView(statusText)
+        layout.addView(TextView(this).apply {
+            text = getString(R.string.barge_in_hint)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(16))
+        })
         layout.addView(actionButton(R.string.open_configuration) {
             startActivity(Intent(this, ConfigurationActivity::class.java))
         }.apply { id = R.id.open_configuration_button })
@@ -193,6 +200,10 @@ class MainActivity : Activity() {
                 statusText.text = getString(R.string.command_sent)
             }
         })
+        layout.addView(actionButton(R.string.stop_speaking) {
+            controller.interrupt()
+            statusText.text = getString(R.string.speaking_stopped)
+        }.apply { id = R.id.stop_speaking_button })
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(layout)

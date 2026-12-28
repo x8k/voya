@@ -1,12 +1,13 @@
 package it.x8k.voya
 
-import android.app.role.RoleManager
 import android.content.Intent
+import android.widget.Button
 import android.widget.TextView
 import it.x8k.voya.core.AssistantContract
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +18,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowRoleManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -53,6 +55,21 @@ class AssistantActivityTest {
         assertNull(shadowOf(activity).nextStartedActivity)
     }
 
+    @Test
+    fun stopSpeakingIsSeparateFromClosingTheSession() {
+        denyAssistantRole()
+
+        val activity = launch(AssistantContract.ACTION_ASSIST)
+        val stopButton = activity.findViewById<Button>(R.id.assistant_stop_speaking_button)
+
+        assertNotNull(stopButton)
+        assertTrue(stopButton.isEnabled)
+        assertEquals(activity.getString(R.string.stop_speaking), stopButton.text.toString())
+        assertTrue(stopButton.performClick())
+        assertFalse(activity.isFinishing)
+        assertNull(shadowOf(activity).lastRequestedPermission)
+    }
+
     private fun launch(action: String): AssistantActivity {
         val app = RuntimeEnvironment.getApplication()
         val intent = Intent(app, AssistantActivity::class.java).setAction(action)
@@ -62,11 +79,7 @@ class AssistantActivityTest {
         return controller.get()
     }
 
-    @Suppress("DEPRECATION")
     private fun denyAssistantRole() {
-        val app = RuntimeEnvironment.getApplication()
-        val roleManager = app.getSystemService(RoleManager::class.java)
-        shadowOf(roleManager).removeAvailableRole(RoleManager.ROLE_ASSISTANT)
-        shadowOf(roleManager).removeHeldRole(RoleManager.ROLE_ASSISTANT)
+        ShadowRoleManager.reset()
     }
 }

@@ -61,11 +61,26 @@ internal object MistralHttp {
             "Mistral authentication failed",
             "Chiave Mistral rifiutata. Controllala nella pagina Configurazione.",
         )
+        400 -> AssistantException(
+            "Mistral bad request",
+            "Richiesta Mistral non valida. Controlla endpoint, modello e parametri.",
+        )
+        404 -> AssistantException(
+            "Mistral endpoint or model not found",
+            "Endpoint o modello non disponibile. Aggiorna l'elenco e verifica l'ID selezionato.",
+        )
+        422 -> AssistantException(
+            "Mistral unprocessable request",
+            "Il modello ha rifiutato la richiesta. Verifica ID e parametri.",
+        )
         429 -> AssistantException(
             "Mistral rate limit",
             "Limite di utilizzo Mistral raggiunto. Riprova più tardi.",
         )
-        else -> AssistantException("Unexpected Mistral HTTP status: $status")
+        else -> AssistantException(
+            "Unexpected Mistral HTTP status: $status",
+            "Mistral ha restituito l'errore HTTP $status.",
+        )
     }
 
     private fun Reader.readLimited(): String {

@@ -8,21 +8,24 @@ App Android per un assistente vocale in stile Combadge. Mistral interpreta il co
 - Riproduce un doppio segnale sul canale voce e apre una finestra di **4 secondi** al termine del segnale.
 - Se il pulsante viene premuto entro quella finestra, abilita per una sola sessione la lettura dell'ultima notifica non letta.
 - Invia il comando a Mistral Chat Completions con function calling. Fuori dalla finestra il tool `read_latest_notification` non viene offerto e la risposta viene comunque rifiutata se tenta di usarlo.
-- Accetta comandi con o senza il prefisso **Compute**, per esempio `chiama +39 333 123 4567` oppure `leggi la notifica`.
+- Prima di eseguire Phone o Signal, verifica che il comando contenga l'intento esplicito e un numero compatibile con quello restituito dal modello. L'esecuzione usa sempre il numero normalizzato estratto dal comando; per Phone questo preserva il `+` anche se il modello lo omette. Se il tool non è coerente o i suoi argomenti Phone/Signal non sono validi, ripete la richiesta con `tool_choice=none` e accetta soltanto una risposta testuale.
+- Omette `temperature` nelle richieste Chat Completions, così ogni modello usa il default supportato, inclusi i modelli reasoning Mistral 5.
+- Accetta comandi con o senza il prefisso **Computer**, per esempio `chiama +39 333 123 4567` oppure `leggi la notifica`.
+- Limita il parlato a testo semplice e conciso, al massimo due frasi e 280 caratteri, rimuovendo Markdown, URL, emoji ed emoticon prima del TTS. Durante la lettura, la parola **Computer** oppure il pulsante **Interrompi lettura** ferma il TTS; il riconoscimento per l'interruzione è attivo soltanto mentre Voya parla.
 - Per Phone apre `ACTION_DIAL` dopo conferma. Per Signal apre la chat `signal.me` dopo conferma; la chiamata Signal viene avviata manualmente dall'utente.
 - Usa `STREAM_VOICE_CALL` per TTS e segnali. Un router condiviso seleziona il dispositivo Bluetooth SCO/BLE e mantiene il routing finché esiste almeno un proprietario attivo.
 - Può essere impostata come **Digital assistant app** per gestire `ACTION_ASSIST`, `ACTION_VOICE_COMMAND` e il pulsante HFP/BVRA.
-- Include input testuale, notifica demo e pulsante Combadge simulato per il collaudo.
+- Include input testuale e azioni demo nella home soltanto per il collaudo; la pagina Configurazione Mistral non espone modalità demo.
 
 ## Configurazione minima
 
 La home apre tre pagine separate:
 
-1. **Configurazione Mistral**: endpoint API, token e modello selezionabile da un menu a discesa. I modelli predefiniti mostrano ID e prezzi input/output; per i modelli remoti senza listino noto viene indicato **Costo non disponibile**. **Aggiorna modelli dall'endpoint** esegue `GET /v1/models`, filtra i modelli compatibili con chat e function calling e conserva la selezione se è ancora disponibile. **Testa API e token** verifica separatamente la credenziale senza sostituire l'elenco. Sono disponibili salvataggio e rimozione della chiave.
+1. **Configurazione Mistral**: endpoint API, token e modello selezionabile da un menu a discesa. I modelli predefiniti mostrano ID e prezzi input/output; per i modelli remoti senza listino noto viene indicato **Costo non disponibile**. **Aggiorna modelli dall'endpoint** esegue `GET /v1/models`, filtra i modelli compatibili con chat e function calling e conserva la selezione anche se il modello non è più presente nel catalogo remoto. **Testa API e token** esegue `GET /v1/models` e una richiesta Chat Completions sul modello selezionato, senza sostituire l'elenco; il salvataggio resta un passaggio separato. Una risposta di reasoning valida è accettata anche se il limite di token interrompe la generazione prima del testo finale. Il test verifica raggiungibilità e risposta chat, non dimostra da solo la compatibilità function calling né sostituisce una prova live. Sono disponibili salvataggio e rimozione della chiave.
 2. **Permessi**: permessi runtime per microfono, Bluetooth e notifiche, accesso al `NotificationListenerService` e ruolo **Digital assistant app**.
-3. **Informazioni app**: nome dell'applicazione, `versionName`, `versionCode`, tipo di build e filename APK previsto dalla build.
+3. **Informazioni app**: nome dell'applicazione, `versionName`, build version `AAAAMMGG-<sha5>`, `versionCode`, tipo di build e filename APK previsto dalla build.
 
-Endpoint predefinito: `https://api.mistral.ai/v1/chat/completions`. Modello predefinito: `ministral-3b-latest`. Un endpoint personalizzato riceve il token e i comandi dell'utente: va configurato solo se è fidato. La modalità demo non fa più parte del percorso dell'app.
+Endpoint predefinito: `https://api.mistral.ai/v1/chat/completions`. Modello predefinito: `ministral-3b-latest`. Un endpoint personalizzato riceve il token e i comandi dell'utente: va configurato solo se è fidato. Le azioni demo della home non sostituiscono il percorso Mistral live né sono presenti nella pagina Configurazione.
 
 ## Protezione delle credenziali
 
@@ -40,8 +43,8 @@ Dettagli nelle [regole di backup](app/src/main/res/xml/data_extraction_rules.xml
 1. L'utente preme il pulsante del badge oppure **Parla** nella notifica persistente.
 2. Voya acquisisce il routing audio e avvia l'ascolto. Nella sessione HFP/BVRA usa `startVoiceRecognition(device)`.
 3. Il trascritto viene inviato a Mistral con lingua e flag contestuali. Il contenuto della notifica non viene incluso.
-4. Mistral restituisce una risposta parlata, `dial_phone`, `open_signal_chat` oppure, solo se consentito, `read_latest_notification`.
-5. Voya valida nuovamente la direttiva ed esegue l'azione locale. Phone e Signal mostrano una conferma prima di aprire l'app esterna.
+4. Mistral restituisce una risposta parlata, `dial_phone`, `open_signal_chat` oppure, solo se consentito, `read_latest_notification`. Voya accetta sia contenuto testuale semplice sia chunk `type=text`, ignorando reasoning e altri chunk non testuali.
+5. Voya valida nuovamente la direttiva e confronta Phone/Signal con intento e numero del comando originale. Un tool non coerente attiva una seconda richiesta senza tool; soltanto il testo risultante viene accettato. Il parlato viene sanificato e limitato a 280 caratteri; durante il TTS è possibile interromperlo con **Computer** o con il comando manuale. Phone e Signal mostrano una conferma prima di aprire l'app esterna.
 
 ### Dalla notifica verso il Combadge
 
@@ -61,13 +64,13 @@ Requisiti: JDK 17, Android SDK Platform 37 e Build Tools 36.
 adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 ```
 
-Il file APK segue il formato `voya_v<versionName>-<versionCode>-<buildType>.apk`. Con la configurazione attuale il debug è `voya_v0.1.0-1-debug.apk` e la release è `voya_v0.1.0-1-release.apk`. La pagina **Informazioni app** legge nome, versione, build e tipo dall'applicazione installata; il filename è calcolato con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
+Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione. Con la versione corrente il pattern è `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-debug.apk` per il debug e `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
 
 La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
 
 ## Test automatici
 
-`./gradlew test` include test JVM e test Robolectric su API 35, compatibili con JDK 17. La suite copre il menu dei modelli con ID e prezzi, selezione e salvataggio, modelli custom, distinzione tra aggiornamento modelli e test delle credenziali, navigazione home, informazioni app, notifiche e conferme Phone/Signal, direttiva di lettura, mapper e store delle notifiche, permessi, blocco dell'assistente senza ruolo, endpoint e persistenza delle impostazioni.
+`./gradlew test` include test JVM e test Robolectric su API 35, compatibili con JDK 17. La suite copre il menu dei modelli con ID e prezzi, selezione e salvataggio, modelli custom, test di credenziale e modello selezionato, conservazione della selezione durante il refresh, sanitizzazione del parlato, interruzione vocale e manuale, contenuto Mistral a chunk, navigazione home, informazioni app, notifiche e conferme Phone/Signal, direttiva di lettura, mapper e store delle notifiche, permessi, blocco dell'assistente senza ruolo, endpoint e persistenza delle impostazioni. Le regressioni del comando verificano che una domanda generica non esegua un tool Phone errato, che un numero non dettato venga rifiutato, che gli argomenti Phone/Signal malformati attivino il fallback e che il fallback senza tool rifiuti ulteriori tool call. Errori di servizio e letture fuori finestra non vengono convertiti in fallback.
 
 Questi test usano fake e non richiedono una chiave Mistral reale. Non dimostrano il funzionamento di Keystore/StrongBox, rete Mistral, microfono, TTS, Bluetooth o badge reale: per questi restano obbligatorie le prove su device in [`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md). La presenza di un test non dimostra che il run sia stato completato; l'esito va verificato nella CI del commit.
 
@@ -75,12 +78,12 @@ Questi test usano fake e non richiedono una chiave Mistral reale. Non dimostrano
 
 1. Apri **Permessi** e concedi il ruolo **Digital assistant app**.
 2. Collega il badge in HFP. Se il pulsante invia BVRA, Android può avviare `ACTION_VOICE_COMMAND`.
-3. Voya avvia il riconoscimento vocale, il routing Bluetooth e l'ascolto. **Compute** è opzionale.
-4. **Interrompi** oppure il timeout di 60 secondi rilascia riconoscimento vocale e routing audio.
+3. Voya avvia il riconoscimento vocale, il routing Bluetooth e l'ascolto. **Computer** è opzionale per i comandi normali.
+4. Durante il TTS, **Computer** interrompe la lettura e permette di dettare un nuovo comando. **Interrompi lettura** è il fallback manuale; **Chiudi sessione** termina invece la sessione. Il timeout di 60 secondi rilascia riconoscimento vocale e routing audio.
 
 Senza ruolo assistente concesso, `AssistantActivity` non attiva il microfono. **Usa microfono del telefono** permette di collaudare gli intent senza badge.
 
-Riferimenti: [BluetoothHeadset](https://developer.android.com/reference/android/bluetooth/BluetoothHeadset), [TextToSpeech.Engine](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine) e [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
+Riferimenti: [BluetoothHeadset](https://developer.android.com/reference/android/bluetooth/BluetoothHeadset), [TextToSpeech.Engine](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine), [RecognitionListener](https://developer.android.com/reference/android/speech/RecognitionListener), [Mistral Chat Completions](https://docs.mistral.ai/api/endpoint/chat), [Mistral Reasoning](https://docs.mistral.ai/capabilities/reasoning) e [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
 
 ## Privacy
 
@@ -92,8 +95,10 @@ Riferimenti: [BluetoothHeadset](https://developer.android.com/reference/android/
 ## Limiti deliberati
 
 - Il protocollo reale del badge non è stato verificato. Se non usa BVRA serve un adapter per il suo protocollo proprietario.
-- L'ascolto è push-to-talk, non una hotword sempre attiva. Android può richiedere una activity visibile per microfono e audio in background.
+- I comandi normali sono push-to-talk. Il riconoscimento della parola **Computer** è attivo solo durante il TTS, non è una hotword sempre attiva e dipende dal riconoscimento vocale e dal routing audio del device. Android può richiedere una activity visibile per microfono e audio in background.
 - Signal non espone un'API pubblica documentata per avviare chiamate arbitrarie. Il [codice Signal](https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/util/CommunicationActions.java) apre una conversazione dal link `signal.me`; Voya fa lo stesso e non simula una chiamata automatica. Serve un numero E.164 con `+`.
+- Per Phone e Signal il numero deve essere presente nel medesimo comando. Voya non usa rubrica, cronologia o memoria di conversazioni e non aggiunge prefissi non dettati.
+- Senza uno strumento specifico, il prompt vieta di inventare dati in tempo reale. Questa istruzione non è una garanzia: le risposte live restano da collaudare.
 - Le notifiche sono in memoria e vanno perse alla morte del processo.
 - L'icona è una risorsa vettoriale originale in stile delta Starfleet, non il file ufficiale del marchio Star Trek.
 - Routing Bluetooth, TTS e pulsante reale richiedono collaudo hardware; la sola analisi statica non dimostra il comportamento sul device.

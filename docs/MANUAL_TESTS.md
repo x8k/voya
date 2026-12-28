@@ -14,14 +14,18 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 ## Configurazione Mistral e permessi
 
 - [ ] La home apre tre pagine distinte: **Configurazione Mistral**, **Permessi** e **Informazioni app**.
-- [ ] **Informazioni app** mostra Voya, versione `0.1.0`, build `1`, tipo `debug` e file `voya_v0.1.0-1-debug.apk` sulla build debug corrente.
+- [ ] **Informazioni app** mostra Voya, versione `0.4.0`, build version nel formato `AAAAMMGG-<sha5>`, version code `4`, tipo `debug` e un file nel formato `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-debug.apk` sulla build debug corrente.
 - [ ] La pagina Mistral contiene endpoint, token, menu a discesa dei modelli, **Aggiorna modelli dall'endpoint**, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo.
 - [ ] Il menu mostra `ministral-3b-latest`, `mistral-5-nano` e `mistral-5-flash` con ID e prezzi input/output; un modello custom o remoto senza listino mostra **Costo non disponibile**.
 - [ ] L'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions` e il modello `ministral-3b-latest`.
-- [ ] **Aggiorna modelli dall'endpoint** carica i modelli compatibili, conserva la selezione se esiste ancora e non la applica finché non viene premuto **Salva configurazione**.
-- [ ] Con token valido, **Testa API e token** esegue `GET /v1/models` e mostra il numero di modelli restituito senza sostituire l'elenco o la selezione.
+- [ ] **Aggiorna modelli dall'endpoint** carica i modelli compatibili, conserva la selezione anche se assente dal catalogo remoto e non la applica finché non viene premuto **Salva configurazione**.
+- [ ] Con token valido, **Testa API e token** esegue `GET /v1/models` e una POST Chat Completions sul modello selezionato; mostra esito affermativo solo se entrambe riescono, senza sostituire l'elenco o la selezione.
+- [ ] Subito dopo aver cambiato il menu, senza attendere altri tocchi, salvataggio e test usano il nuovo ID e non il modello precedente.
+- [ ] Con un modello reasoning, una risposta valida che consuma i token nel reasoning non viene scambiata per un modello irraggiungibile; un comando successivo con tool verifica separatamente la compatibilità function calling.
+- [ ] Con `mistral-5-nano` e `mistral-5-flash`, sia **Testa API e token** sia un comando live terminano senza errore HTTP 400 legato a `temperature`; le richieste usano il default del modello.
 - [ ] Con token errato, il test mostra l'errore di autenticazione senza rivelare il token.
-- [ ] Il test può usare il token appena inserito oppure quello salvato; non invia comandi né contenuto delle notifiche.
+- [ ] Con token valido ma modello inesistente o non consentito, il test fallisce e identifica il modello senza rivelare il token.
+- [ ] Il test può usare il token appena inserito oppure quello salvato; invia soltanto una richiesta di connettività e non contenuto delle notifiche.
 - [ ] La chiave è mascherata, esclusa da autofill e non viene mostrata dopo salvataggio o riapertura.
 - [ ] Una rotazione cancella il token non salvato dal campo.
 - [ ] Lasciando il campo vuoto, il salvataggio mantiene la credenziale precedente.
@@ -55,15 +59,29 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 ## Comandi e chiamate
 
-- [ ] “chiama +39 333 123 4567” funziona senza wake word e produce una richiesta di conferma.
-- [ ] “Compute chiama +39 333 123 4567” produce lo stesso risultato, senza duplicare il prefisso nel comando.
+- [ ] “chiama +39 333 123 4567” funziona senza wake word e produce una richiesta di conferma con `+393331234567`, anche se il modello restituisce il numero senza `+`.
+- [ ] “Computer chiama +39 333 123 4567” produce lo stesso risultato, senza duplicare il prefisso nel comando; “Compute” non viene trattato come wake word.
 - [ ] Confermando Phone si apre `ACTION_DIAL` con il numero corretto; nessuna chiamata parte da sola.
 - [ ] Annullando la conferma non si apre alcuna app.
 - [ ] Il comando Signal con numero E.164 apre una chat `signal.me/#p/+...`; la chiamata viene avviata manualmente in Signal.
-- [ ] Un numero locale per Signal viene rifiutato con il messaggio che richiede il prefisso internazionale.
+- [ ] Un numero locale per Signal non apre alcuna chat e Voya spiega che serve il prefisso internazionale.
+- [ ] “Che tempo fa a Milano” produce una risposta testuale/parlata e non apre alcuna conferma Phone o Signal.
+- [ ] “chiama” senza numero non inventa un numero e non apre il dialer; Voya richiede il numero oppure restituisce una risposta testuale.
+- [ ] Un tool Phone/Signal non coerente o con argomenti malformati attiva il fallback senza tool; nemmeno un secondo tool call viene eseguito.
+- [ ] Un errore HTTP durante il fallback e una lettura fuori finestra mostrano l'errore originale senza una terza richiesta.
 - [ ] Una domanda generica produce una risposta parlata tramite Mistral.
+- [ ] Il comando testuale non richiede il permesso microfono; senza microfono resta disponibile **Interrompi lettura** e l'eventuale errore del riconoscimento non blocca il TTS.
 - [ ] Numeri corti, lettere e numeri oltre 15 cifre sono rifiutati.
 - [ ] Con rete assente o endpoint non raggiungibile, l'errore parlato è generico e non contiene token o dettagli della richiesta.
+
+## Parlato e interruzione
+
+- [ ] Una risposta con Markdown, asterischi, URL, emoji ed emoticon viene pronunciata senza leggere i marcatori; il testo resta conciso, con al massimo due frasi e 280 caratteri.
+- [ ] Durante il TTS, dicendo “Computer” il parlato si ferma sia quando il riconoscimento restituisce un parziale sia quando restituisce soltanto il risultato finale.
+- [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando; “Compute” non attiva l'interruzione.
+- [ ] **Interrompi lettura** ferma TTS e riconoscimento senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano separati.
+- [ ] Callback vocali che arrivano dopo stop, timeout o cambio sessione non eseguono comandi.
+- [ ] Con microfono non disponibile o permesso negato, il fallback manuale resta utilizzabile e l'errore non espone dettagli sensibili.
 
 ## Audio Bluetooth
 
@@ -72,7 +90,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Il timeout di MainActivity, CombadgeService o AssistantActivity non interrompe un alert o un TTS con un altro proprietario attivo.
 - [ ] Il rilascio dell'ultimo proprietario ripristina `MODE_NORMAL`.
 - [ ] Il pulsante **Parla** della notifica persistente avvia il riconoscimento.
-- [ ] Stop dalla notifica termina servizio e ascolto e annulla la finestra di lettura.
+- [ ] **Interrompi lettura** dalla notifica ferma il TTS senza terminare il servizio; **Stop servizio** termina servizio e ascolto e annulla la finestra di lettura.
 - [ ] Il routing non interferisce con una chiamata Phone o Signal in corso; eventuali conflitti vengono annotati.
 
 ## Digital assistant app e badge
@@ -83,7 +101,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] `adb shell am start -n it.x8k.voya/.AssistantActivity -a android.intent.action.VOICE_COMMAND` apre la sessione.
 - [ ] Con un badge HFP/BVRA, il pulsante attiva Voya entro il timeout di sistema.
 - [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato.
-- [ ] **Interrompi** chiama `stopVoiceRecognition` e rilascia il routing audio.
+- [ ] **Interrompi lettura** ferma il TTS, chiama `stopVoiceRecognition` quando la sessione headset è attiva e rilascia il routing audio; **Chiudi sessione** termina anche l'activity.
 - [ ] Il fallback **Usa microfono del telefono** funziona senza badge.
 - [ ] Con schermo bloccato, l'attivazione non espone notifiche senza il comando esplicito nella finestra consentita.
 
@@ -92,8 +110,8 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Il launcher mostra la nuova icona delta colorata senza errori di rendering.
 - [ ] Le notifiche persistenti e di conferma usano la variante bianca `ic_voya_notification`.
 - [ ] La CI del commit termina con test, `assembleDebug`, `assembleRelease`, `lintDebug` e `lintRelease` verdi.
-- [ ] L'artifact `voya-debug-apk` contiene `voya_v0.1.0-1-debug.apk` e l'APK si installa con `adb install -r`.
-- [ ] La build release produce `voya_v0.1.0-1-release.apk`; dopo un cambio di versione o build, nome del file e pagina **Informazioni app** restano allineati.
+- [ ] L'artifact `voya-debug-apk` contiene un file `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-debug.apk` e l'APK si installa con `adb install -r`.
+- [ ] La build release produce `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-release.apk`; dopo un cambio di versione o build, nome del file e pagina **Informazioni app** restano allineati.
 
 ## Combadge reale: non eseguito
 

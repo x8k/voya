@@ -7,7 +7,11 @@ sealed interface WakeWordResult {
 }
 
 object WakeWordDetector {
-    private val prefix = Regex("^\\s*compute\\b", RegexOption.IGNORE_CASE)
+    const val WAKE_WORD = "computer"
+    private val prefix = Regex(
+        "^\\s*computer\\b[\\s,;:.-]*",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun extract(transcript: String): WakeWordResult {
         if (!prefix.containsMatchIn(transcript)) {
@@ -20,4 +24,9 @@ object WakeWordDetector {
             WakeWordResult.Command(command)
         }
     }
+
+    fun containsWakeWord(transcript: String): Boolean =
+        TextNormalizer.normalize(transcript)
+            .split(' ')
+            .any { it == WAKE_WORD }
 }
