@@ -95,7 +95,13 @@ class HeadsetVoiceSession(context: Context) {
         }
         val current = headset ?: return
         val device = current.connectedDevices.firstOrNull()
-        if (device == null || !current.isVoiceRecognitionSupported(device)) {
+        if (device == null) {
+            finishStart(false)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !current.isVoiceRecognitionSupported(device)
+        ) {
             finishStart(false)
             return
         }
