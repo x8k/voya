@@ -2,7 +2,7 @@
 
 App Android per un assistente vocale in stile Combadge. Mistral interpreta il comando e restituisce un'azione; **Voya valida ed esegue l'azione sul telefono**. Non esiste un backend. Le chiamate richiedono sempre una conferma utente.
 
-Versione corrente: **0.5.0** (versionCode **5**).
+Versione corrente: **0.6.0** (versionCode **6**).
 
 ## Cosa fa questa versione
 
@@ -67,7 +67,7 @@ Requisiti: JDK 17, Android SDK Platform 37 e Build Tools 36.
 adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 ```
 
-Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione e il fallback Git locale usa lo stesso formato `AAAAMMGG-<sha5>`, senza suffissi. Con la versione corrente il pattern è `voya_v0.5.0-<AAAAMMGG>-<sha5>-5-debug.apk` per il debug e `voya_v0.5.0-<AAAAMMGG>-<sha5>-5-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
+Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione e il fallback Git locale usa lo stesso formato `AAAAMMGG-<sha5>`, senza suffissi. Con la versione corrente il pattern è `voya_v0.6.0-<AAAAMMGG>-<sha5>-6-debug.apk` per il debug e `voya_v0.6.0-<AAAAMMGG>-<sha5>-6-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
 
 La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
 
