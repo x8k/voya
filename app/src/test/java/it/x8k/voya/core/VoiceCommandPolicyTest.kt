@@ -23,10 +23,10 @@ class VoiceCommandPolicyTest {
     }
 
     @Test
-    fun legacyComputeIsNotStripped() {
+    fun prefixOfWakeWordIsNotStripped() {
         assertEquals(
-            VoiceCommand.Assistant("Compute chiama 0212345678"),
-            policy.evaluate("Compute chiama 0212345678"),
+            VoiceCommand.Assistant("Computeristica chiama 0212345678"),
+            policy.evaluate("Computeristica chiama 0212345678"),
         )
     }
 

@@ -11,10 +11,16 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import it.x8k.voya.core.CallChannel
+import it.x8k.voya.core.CallConfirmationRegistry
 import it.x8k.voya.core.PhoneNumber
 import it.x8k.voya.core.SignalLinkBuilder
 
 class CallConfirmationActivity : Activity() {
+    private val registry by lazy {
+        (application as VoyaApplication).container.callConfirmationRegistry
+    }
+    private var confirmationToken: CallConfirmationRegistry.Token? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val channel = runCatching {
@@ -25,6 +31,12 @@ class CallConfirmationActivity : Activity() {
             finish()
             return
         }
+        val token = readToken(intent)
+        if (token == null || !registry.isCurrent(token)) {
+            rejectConfirmation()
+            return
+        }
+        confirmationToken = token
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -52,12 +64,22 @@ class CallConfirmationActivity : Activity() {
         layout.addView(Button(this).apply {
             id = R.id.call_cancel_button
             text = getString(R.string.cancel)
-            setOnClickListener { finish() }
+            setOnClickListener {
+                confirmationToken?.let(registry::invalidate)
+                confirmationToken = null
+                finish()
+            }
         })
         setContentView(layout)
     }
 
     private fun openCallChannel(channel: CallChannel, phoneNumber: PhoneNumber) {
+        val token = confirmationToken
+        if (token == null || !registry.consume(token)) {
+            rejectConfirmation()
+            return
+        }
+        confirmationToken = null
         val callIntent = if (channel == CallChannel.PHONE) {
             Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phoneNumber.value}"))
         } else {
@@ -74,11 +96,29 @@ class CallConfirmationActivity : Activity() {
             finish()
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, getString(R.string.no_app_available), Toast.LENGTH_LONG).show()
+            finish()
         }
+    }
+
+    private fun readToken(intent: Intent): CallConfirmationRegistry.Token? {
+        val id = intent.getStringExtra(EXTRA_REQUEST_ID)?.takeIf { it.isNotBlank() }
+            ?: return null
+        val requestedAt = intent.getLongExtra(EXTRA_REQUESTED_AT, Long.MIN_VALUE)
+        if (requestedAt == Long.MIN_VALUE) {
+            return null
+        }
+        return CallConfirmationRegistry.Token(id, requestedAt)
+    }
+
+    private fun rejectConfirmation() {
+        Toast.makeText(this, getString(R.string.confirmation_expired), Toast.LENGTH_LONG).show()
+        finish()
     }
 
     companion object {
         const val EXTRA_CHANNEL = "channel"
         const val EXTRA_NUMBER = "number"
+        const val EXTRA_REQUEST_ID = "request_id"
+        const val EXTRA_REQUESTED_AT = "requested_at"
     }
 }

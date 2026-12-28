@@ -32,9 +32,8 @@ class CombadgeService : Service() {
     }
     private val sessionTimeout = Runnable {
         if (::controller.isInitialized) {
-            controller.stop()
+            controller.stopListening()
         }
-        applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
     }
     private val notificationListener: (IncomingNotification) -> Unit = {
         mainHandler.post {
@@ -59,6 +58,10 @@ class CombadgeService : Service() {
             notificationWindow = applicationContainer.notificationWindow,
             ioExecutor = ioExecutor,
             callbackExecutor = mainExecutor,
+            onListeningFinished = {
+                mainHandler.removeCallbacks(sessionTimeout)
+                applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
+            },
         )
         applicationContainer.dispatcher.addListener(notificationListener)
         isRunning = true
@@ -76,10 +79,11 @@ class CombadgeService : Service() {
             }
             ACTION_LISTEN -> {
                 if (foreground) {
-                    mainHandler.removeCallbacks(sessionTimeout)
                     applicationContainer.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    controller.onCombadgePressed()
-                    mainHandler.postDelayed(sessionTimeout, SESSION_TIMEOUT_MS)
+                    if (controller.onCombadgePressed()) {
+                        mainHandler.removeCallbacks(sessionTimeout)
+                        mainHandler.postDelayed(sessionTimeout, SESSION_TIMEOUT_MS)
+                    }
                 } else {
                     stopSelf()
                 }

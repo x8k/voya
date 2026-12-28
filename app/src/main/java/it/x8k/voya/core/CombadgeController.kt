@@ -14,10 +14,12 @@ class CombadgeController(
     private val policy: VoiceCommandPolicy = VoiceCommandPolicy(),
     private val ioExecutor: Executor,
     private val callbackExecutor: Executor,
+    private val onListeningFinished: () -> Unit = {},
 ) {
     private val listening = AtomicBoolean(false)
     private val bargeInListening = AtomicBoolean(false)
     private val notificationReadAllowed = AtomicBoolean(false)
+    private val commandGeneration = AtomicInteger(0)
     private val speechGeneration = AtomicInteger(0)
 
     @Volatile
@@ -32,29 +34,47 @@ class CombadgeController(
     }
     private val directiveHandler = directiveHandlerFactory(sessionSpeechOutput)
 
-    fun captureNotificationInteraction(): Boolean = notificationWindow.consume()
+    fun canStartListening(): Boolean = !listening.get()
 
-    fun onCombadgePressed() {
-        onCombadgePressed(captureNotificationInteraction())
+    fun captureNotificationInteraction(): Boolean =
+        if (listening.get()) false else notificationWindow.consume()
+
+    fun onCombadgePressed(): Boolean {
+        if (!listening.compareAndSet(false, true)) {
+            return false
+        }
+        startListening(notificationWindow.consume())
+        return true
     }
 
-    fun onCombadgePressed(allowNotificationRead: Boolean) {
+    fun onCombadgePressed(allowNotificationRead: Boolean): Boolean {
         if (!listening.compareAndSet(false, true)) {
-            return
+            return false
         }
+        startListening(allowNotificationRead)
+        return true
+    }
+
+    private fun startListening(allowNotificationRead: Boolean) {
         resetSpeech()
-        val inputGeneration = speechGeneration.get()
+        val inputGeneration = commandGeneration.incrementAndGet()
         notificationReadAllowed.set(allowNotificationRead && store.hasUnread())
         speechInput.startListening(
             onTranscript = { transcript ->
-                if (inputGeneration == speechGeneration.get()) {
-                    listening.set(false)
+                if (inputGeneration == commandGeneration.get()) {
+                    commandGeneration.incrementAndGet()
+                    if (listening.getAndSet(false)) {
+                        onListeningFinished()
+                    }
                     onTranscript(transcript)
                 }
             },
             onError = {
-                if (inputGeneration == speechGeneration.get()) {
-                    listening.set(false)
+                if (inputGeneration == commandGeneration.get()) {
+                    commandGeneration.incrementAndGet()
+                    if (listening.getAndSet(false)) {
+                        onListeningFinished()
+                    }
                     notificationReadAllowed.set(false)
                     speak("Non ho capito. Riprova.")
                 }
@@ -64,6 +84,9 @@ class CombadgeController(
 
     fun onTranscript(transcript: String) {
         val wasListening = listening.getAndSet(false)
+        if (wasListening) {
+            onListeningFinished()
+        }
         if (wasListening || speaking || bargeInListening.get()) {
             resetSpeech()
         }
@@ -82,17 +105,32 @@ class CombadgeController(
         stopInternal(stopSharedOutput = speaking)
     }
 
+    fun stopListening(): Boolean {
+        if (!listening.getAndSet(false)) {
+            return false
+        }
+        notificationReadAllowed.set(false)
+        commandGeneration.incrementAndGet()
+        speechInput.stop()
+        onListeningFinished()
+        return true
+    }
+
     private fun stopInternal(stopSharedOutput: Boolean) {
         val wasSpeaking = speaking
-        listening.set(false)
+        val wasListening = listening.getAndSet(false)
         notificationReadAllowed.set(false)
         speaking = false
         bargeInListening.set(false)
         bargeInTriggered = false
+        commandGeneration.incrementAndGet()
         speechGeneration.incrementAndGet()
         speechInput.stop()
         if (stopSharedOutput || wasSpeaking) {
             speechOutput.stop()
+        }
+        if (wasListening) {
+            onListeningFinished()
         }
     }
 
@@ -100,6 +138,7 @@ class CombadgeController(
         speaking = false
         bargeInListening.set(false)
         bargeInTriggered = false
+        commandGeneration.incrementAndGet()
         speechGeneration.incrementAndGet()
         speechInput.stop()
         speechOutput.stop()

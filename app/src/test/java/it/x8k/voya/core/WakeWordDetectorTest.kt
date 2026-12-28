@@ -27,12 +27,12 @@ class WakeWordDetectorTest {
     }
 
     @Test
-    fun legacyComputeIsNotTheWakeWord() {
+    fun prefixOfWakeWordIsNotTheWakeWord() {
         assertEquals(
             WakeWordResult.Missing,
-            WakeWordDetector.extract("Compute chiama 0212345678"),
+            WakeWordDetector.extract("Computeristica chiama 0212345678"),
         )
-        assertFalse(WakeWordDetector.containsWakeWord("Compute interrompi"))
+        assertFalse(WakeWordDetector.containsWakeWord("Computeristica interrompi"))
     }
 
     @Test

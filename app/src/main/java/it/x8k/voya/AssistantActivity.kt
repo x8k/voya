@@ -33,10 +33,9 @@ class AssistantActivity : Activity() {
     private lateinit var statusText: TextView
     private var pendingPermissionAction: (() -> Unit)? = null
     private var notificationReadForNextSession = false
+    private var activationInProgress = false
     private val timeout = Runnable {
-        if (::controller.isInitialized) {
-            controller.stop()
-            voiceSession.stop()
+        if (::controller.isInitialized && controller.stopListening()) {
             notificationReadForNextSession = false
             statusText.text = getString(R.string.assistant_timeout)
         }
@@ -84,6 +83,7 @@ class AssistantActivity : Activity() {
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
             action?.invoke()
         } else {
+            activationInProgress = false
             notificationReadForNextSession = false
             statusText.text = getString(R.string.permissions_denied)
         }
@@ -114,10 +114,20 @@ class AssistantActivity : Activity() {
             notificationWindow = container.notificationWindow,
             ioExecutor = ioExecutor,
             callbackExecutor = mainExecutor,
+            onListeningFinished = {
+                mainHandler.removeCallbacks(timeout)
+                if (::voiceSession.isInitialized) {
+                    voiceSession.stop()
+                }
+            },
         )
     }
 
     private fun activate() {
+        if (activationInProgress || !controller.canStartListening()) {
+            return
+        }
+        activationInProgress = true
         mainHandler.removeCallbacks(timeout)
         notificationReadForNextSession = controller.captureNotificationInteraction()
         voiceSession.stop()
@@ -127,6 +137,7 @@ class AssistantActivity : Activity() {
                 if (started) {
                     startListening()
                 } else {
+                    activationInProgress = false
                     notificationReadForNextSession = false
                     statusText.text = getString(R.string.assistant_bluetooth_error)
                 }
@@ -135,12 +146,14 @@ class AssistantActivity : Activity() {
     }
 
     private fun startListening() {
+        activationInProgress = false
         val allowNotificationRead = notificationReadForNextSession
         notificationReadForNextSession = false
-        statusText.text = getString(R.string.assistant_listening)
-        controller.onCombadgePressed(allowNotificationRead)
-        mainHandler.removeCallbacks(timeout)
-        mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+        if (controller.onCombadgePressed(allowNotificationRead)) {
+            statusText.text = getString(R.string.assistant_listening)
+            mainHandler.removeCallbacks(timeout)
+            mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+        }
     }
 
     private fun buildContent() {
@@ -172,7 +185,9 @@ class AssistantActivity : Activity() {
         layout.addView(Button(this).apply {
             text = getString(R.string.assistant_phone_microphone)
             setOnClickListener {
-                if (::controller.isInitialized) {
+                if (::controller.isInitialized && !activationInProgress && controller.canStartListening()) {
+                    activationInProgress = true
+                    notificationReadForNextSession = controller.captureNotificationInteraction()
                     withPermissions {
                         voiceSession.stop()
                         startListening()

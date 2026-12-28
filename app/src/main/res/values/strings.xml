@@ -29,6 +29,7 @@
     <string name="cancel">Annulla</string>
     <string name="no_app_available">Nessuna app disponibile per questa azione</string>
     <string name="call_confirmation_title">Conferma richiesta Voya</string>
+    <string name="confirmation_expired">Conferma scaduta o sostituita. Richiedi di nuovo.</string>
     <string name="confirm_phone_message">Tocca per aprire il dialer e confermare</string>
     <string name="confirm_signal_message">Tocca per aprire la chat Signal; la chiamata si avvia da Signal</string>
     <string name="combadge_notification_title">Voya combadge attivo</string>

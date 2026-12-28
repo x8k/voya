@@ -255,6 +255,101 @@ class CombadgeControllerTest {
         assertEquals(1, gatewayCalls)
     }
 
+    @Test
+    fun listeningTimeoutInvalidatesLateCommandWithoutStoppingSharedOutput() {
+        val controller = controller(commandGateway())
+        controller.onCombadgePressed()
+        val stopCallsBeforeTimeout = speechOutput.stopCalls
+
+        assertTrue(controller.stopListening())
+        speechInput.commandTranscript("stato")
+
+        assertEquals(0, gatewayCalls)
+        assertEquals(stopCallsBeforeTimeout, speechOutput.stopCalls)
+        assertTrue(directives.isEmpty())
+    }
+
+    @Test
+    fun timeoutAfterTranscriptDoesNotCancelQueuedGatewayRequest() {
+        val requests = mutableListOf<Runnable>()
+        var listeningFinished = 0
+        val controller = controller(
+            commandGateway(),
+            ioExecutor = Executor { requests.add(it) },
+            onListeningFinished = { listeningFinished += 1 },
+        )
+        controller.onCombadgePressed()
+        speechInput.commandTranscript("stato")
+
+        assertEquals(1, listeningFinished)
+        assertFalse(controller.stopListening())
+        requests.forEach { it.run() }
+
+        assertEquals(1, gatewayCalls)
+        assertEquals(1, directives.size)
+    }
+
+    @Test
+    fun listeningFinishKeepsBargeInAvailableDuringResponse() {
+        var listeningFinished = 0
+        val controller = controller(
+            commandGateway(),
+            onListeningFinished = { listeningFinished += 1 },
+        )
+        controller.onCombadgePressed()
+        speechInput.commandTranscript("stato")
+
+        assertEquals(1, listeningFinished)
+        assertEquals(1, speechInput.bargeInStarts)
+        speechInput.finalTranscript("Computer chiama 0212345678")
+
+        assertEquals(2, gatewayCalls)
+        assertEquals("chiama 0212345678", lastCommand)
+    }
+
+    @Test
+    fun ignoredSecondPressDoesNotConsumeNewNotificationWindow() {
+        store.save(notification)
+        var receivedContext: AssistantContext? = null
+        val window = NotificationInteractionWindow(now = { 1_000L })
+        window.open()
+        val controller = controller(
+            AssistantGateway { _, context ->
+                receivedContext = context
+                AssistantDirective.ReadLatestNotification
+            },
+            window,
+        )
+        assertTrue(controller.canStartListening())
+        assertTrue(controller.onCombadgePressed())
+        assertFalse(controller.canStartListening())
+        window.open()
+
+        assertFalse(controller.onCombadgePressed())
+        controller.stopListening()
+        assertTrue(controller.canStartListening())
+        assertTrue(controller.onCombadgePressed())
+        speechInput.commandTranscript("leggi")
+
+        assertTrue(receivedContext?.allowNotificationRead == true)
+        assertEquals(listOf<AssistantDirective>(AssistantDirective.ReadLatestNotification), directives)
+    }
+
+    @Test
+    fun idleGuardedCaptureLeavesWindowAfterRejectedExplicitPress() {
+        val window = NotificationInteractionWindow(now = { 1_000L })
+        window.open()
+        val controller = controller(commandGateway(), window)
+        assertTrue(controller.onCombadgePressed())
+        window.open()
+
+        assertFalse(controller.captureNotificationInteraction())
+        assertFalse(controller.onCombadgePressed(true))
+        controller.stopListening()
+
+        assertTrue(controller.captureNotificationInteraction())
+    }
+
     private var lastCommand: String? = null
 
     private fun commandGateway() = AssistantGateway { command, _ ->
@@ -271,6 +366,7 @@ class CombadgeControllerTest {
         window: NotificationInteractionWindow = NotificationInteractionWindow(),
         ioExecutor: Executor = directExecutor,
         callbackExecutor: Executor = directExecutor,
+        onListeningFinished: () -> Unit = {},
     ): CombadgeController {
         val countingGateway = AssistantGateway { command, context ->
             gatewayCalls += 1
@@ -292,6 +388,7 @@ class CombadgeControllerTest {
             notificationWindow = window,
             ioExecutor = ioExecutor,
             callbackExecutor = callbackExecutor,
+            onListeningFinished = onListeningFinished,
         )
     }
 

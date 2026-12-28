@@ -42,7 +42,7 @@ Non esistono moduli backend o server locali. `MainActivity` contiene azioni oper
 
 ## Finestra di interazione con la notifica
 
-`NotificationInteractionWindow` conserva soltanto una scadenza, non il contenuto della notifica. `open()` rinnova la scadenza a 4 secondi. `consume()` la azzera e restituisce true soltanto se la pressione arriva entro il limite. `clear()` annulla la finestra quando il servizio termina.
+`NotificationInteractionWindow` conserva soltanto una scadenza, non il contenuto della notifica. `open()` rinnova la scadenza a 4 secondi. `consume()` la azzera e restituisce true soltanto se la pressione arriva entro il limite. `clear()` annulla la finestra quando il servizio termina. `AssistantActivity` cattura il valore sincronamente all'attivazione e lo passa al controller: un bind Bluetooth o una richiesta di permesso più lenti non cambiano l'esito della pressione e non possono consumare una finestra aperta successivamente. Permesso negato, errore headset e timeout azzerano il flag. Nel percorso senza argomento del controller il CAS sull'ascolto attivo avviene prima del consumo. La cattura pubblica è protetta dallo stato idle e `onCombadgePressed` restituisce se l'avvio è stato accettato. `AssistantActivity` verifica inoltre `canStartListening()` e `activationInProgress` prima di qualsiasi effetto, così una pressione ignorata non consuma la finestra né modifica timeout, BVRA o routing.
 
 Il controller trasforma il consumo in `AssistantContext.allowNotificationRead` per una sola trascrizione. La richiesta Mistral contiene:
 
@@ -57,11 +57,15 @@ Il controller trasforma il consumo in `AssistantContext.allowNotificationRead` p
 
 Il tool di lettura viene dichiarato soltanto quando entrambi i flag sono true. Il parser e il controller rifiutano comunque una direttiva di lettura fuori finestra. `ReadLatestNotificationUseCase` accetta soltanto una notifica ancora non letta e la segna come letta dopo il recupero.
 
+## Conferme Phone e Signal
+
+`CallConfirmationRegistry` emette un token casuale con timestamp monotono e conserva soltanto la richiesta più recente. Il token scade dopo 30 secondi in modo irreversibile; una nuova richiesta, una cancellazione, un orologio che torna indietro o un riavvio del processo invalidano i token precedenti. `CallConfirmationActivity` controlla il token sia all'apertura sia prima di consumarlo atomicamente per l'intent esterno. Il notifier usa un solo slot di notifica e `PendingIntent.FLAG_CANCEL_CURRENT`, così una nuova conferma sostituisce la precedente invece di lasciare azioni concorrenti. Restano soltanto `ACTION_DIAL` e `ACTION_VIEW`: nessuna chiamata parte senza conferma esplicita.
+
 ## Audio Bluetooth condiviso
 
 `BluetoothAudioRouter` usa un insieme di proprietari. Il primo proprietario imposta `MODE_IN_COMMUNICATION` e seleziona, quando disponibile, un dispositivo `TYPE_BLUETOOTH_SCO` o `TYPE_BLE_HEADSET`. Su versioni precedenti usa il routing SCO legacy. L'ultimo rilascio ripristina `MODE_NORMAL`.
 
-Proprietari separati evitano che il timeout di una activity interrompa il TTS del servizio o viceversa. `AndroidSpeechOutput` acquisisce il routing per ogni utterance e lo rilascia su `onDone` o `onError`. `ToneAlertPlayer` lo mantiene per tutto il doppio segnale. `HeadsetVoiceSession` lo mantiene per la sessione BVRA.
+Proprietari separati evitano che il timeout di una activity interrompa il TTS del servizio o viceversa. `AndroidSpeechOutput` acquisisce il routing per ogni utterance e lo rilascia su `onDone` o `onError`. `ToneAlertPlayer` lo mantiene per tutto il doppio segnale. `HeadsetVoiceSession` lo mantiene soltanto durante l'avvio BVRA: in `AssistantActivity` `onListeningFinished` rilascia la sessione alla trascrizione, all'errore o al timeout. Il barge-in successivo usa il recognizer dell'app e il routing acquisito da `AndroidSpeechOutput` durante il TTS; la qualità del routing headset resta da verificare su device.
 
 TTS usa `TextToSpeech.Engine.KEY_PARAM_STREAM` con `AudioManager.STREAM_VOICE_CALL`; anche il `ToneGenerator` usa lo stesso stream. La selezione effettiva del device e la qualità audio richiedono una prova hardware.
 
@@ -69,7 +73,7 @@ TTS usa `TextToSpeech.Engine.KEY_PARAM_STREAM` con `AudioManager.STREAM_VOICE_CA
 
 `SpeechTextSanitizer` rimuove Markdown, link, emoji ed emoticon, converte le interruzioni di riga in pausa e limita il testo a due frasi e 280 caratteri. Il prompt Mistral richiede una o due frasi in stile computer di bordo; il sanitizer resta il controllo locale obbligatorio perché il prompt non è una garanzia. La richiesta principale conserva un limite di 512 token per non troncare tool call o reasoning prima della risposta; il limite del testo parlato resta applicato localmente. Il test del modello usa 32 token e accetta una risposta reasoning valida anche senza testo finale. Tutte le richieste omettono `temperature`: la [documentazione Chat Completions](https://docs.mistral.ai/api/endpoint/chat) indica che il default varia per modello, e i modelli Mistral 5 rifiutano `temperature=0` perché controllata da `reasoning_effort`.
 
-Ogni `CombadgeController` riceve una factory e crea un `AppDirectiveHandler` con un output di sessione. Questo output passa da `CombadgeController`, che avvia il riconoscimento su `TextToSpeech.onStart`. La parola `Computer` è riconosciuta sia nei risultati parziali sia nel risultato finale; `Compute` non è una wake word. Un generation counter ignora callback tardive dopo stop, timeout o nuova sessione. **Interrompi lettura** chiama `interrupt()` senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano azioni distinte.
+Ogni `CombadgeController` riceve una factory e crea un `AppDirectiveHandler` con un output di sessione. Questo output passa da `CombadgeController`, che avvia il riconoscimento su `TextToSpeech.onStart`. La parola `Computer` è riconosciuta sia nei risultati parziali sia nel risultato finale; prefissi diversi non vengono interpretati come wake word. Generation counter separati invalidano i callback del riconoscimento comando e quelli di TTS/richieste. Il timeout è armato soltanto per l'attesa del comando: `onListeningFinished` lo rimuove alla trascrizione, all'errore o all'interruzione, quindi non annulla una risposta Mistral già avviata e non disattiva il barge-in durante il TTS. In `AssistantActivity` lo stesso callback rilascia anche la sessione BVRA, evitando che il routing resti attivo dopo la risposta. Stop e interruzione espliciti invalidano entrambi i flussi. **Interrompi lettura** chiama `interrupt()` senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano azioni distinte.
 
 `AndroidSpeechOutput` è condiviso e serializza le utterance. Una nuova sessione che esegue un reset può interrompere il TTS altrui; non esiste un mixer per più sessioni vocali contemporanee. Il comportamento con activity, servizio e badge attivi insieme richiede collaudo device.
 
