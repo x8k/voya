@@ -5,6 +5,11 @@ import org.junit.Test
 
 class AppInfoTest {
     @Test
+    fun displayNameIsVoya() {
+        assertEquals("Voya", AppInfo.displayName)
+    }
+
+    @Test
     fun apkFileNameIncludesVersionBuildAndDebugType() {
         assertEquals(
             "voya_v0.1.0-1-debug.apk",
