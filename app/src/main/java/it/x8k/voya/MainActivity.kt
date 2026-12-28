@@ -119,13 +119,13 @@ class MainActivity : Activity() {
         layout.addView(statusText)
         layout.addView(actionButton(R.string.open_configuration) {
             startActivity(Intent(this, ConfigurationActivity::class.java))
-        })
+        }.apply { id = R.id.open_configuration_button })
         layout.addView(actionButton(R.string.open_permissions) {
             startActivity(Intent(this, PermissionsActivity::class.java))
-        })
+        }.apply { id = R.id.open_permissions_button })
         layout.addView(actionButton(R.string.open_app_info) {
             startActivity(Intent(this, AppInfoActivity::class.java))
-        })
+        }.apply { id = R.id.open_app_info_button })
         configurationStatusText = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER

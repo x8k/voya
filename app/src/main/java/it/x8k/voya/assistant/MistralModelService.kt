@@ -3,15 +3,20 @@ package it.x8k.voya.assistant
 import it.x8k.voya.core.AssistantException
 import org.json.JSONObject
 
+interface MistralModelClient {
+    fun list(): List<MistralModelOption>
+    fun testCredential(): Int
+}
+
 class MistralModelService(
     endpoint: String,
     private val apiKey: String,
-) {
+) : MistralModelClient {
     private val endpoint = MistralEndpoint.validate(endpoint)
 
-    fun list(): List<MistralModelOption> = MistralModelCatalog.parse(getModelsPayload())
+    override fun list(): List<MistralModelOption> = MistralModelCatalog.parse(getModelsPayload())
 
-    fun testCredential(): Int {
+    override fun testCredential(): Int {
         val raw = getModelsPayload()
         val payload = try {
             JSONObject(raw)

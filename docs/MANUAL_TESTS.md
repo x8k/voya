@@ -2,6 +2,8 @@
 
 Le prove seguenti richiedono un dispositivo o emulatore. Non risultano eseguite durante questa modifica. Per le prove Mistral reali usare una chiave personale senza copiarla in log, screenshot o repository.
 
+I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro esito deve essere verificato nella CI del commit; scriverli non dimostra che siano compilati o verdi.
+
 ## Prerequisiti
 
 - Android 17 per il collaudo con target SDK 37; l'app dichiara minSdk 26.
@@ -13,9 +15,11 @@ Le prove seguenti richiedono un dispositivo o emulatore. Non risultano eseguite 
 
 - [ ] La home apre tre pagine distinte: **Configurazione Mistral**, **Permessi** e **Informazioni app**.
 - [ ] **Informazioni app** mostra Voya, versione `0.1.0`, build `1`, tipo `debug` e file `voya_v0.1.0-1-debug.apk` sulla build debug corrente.
-- [ ] La pagina Mistral contiene endpoint, token, modello, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo o spinner modelli.
+- [ ] La pagina Mistral contiene endpoint, token, menu a discesa dei modelli, **Aggiorna modelli dall'endpoint**, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo.
+- [ ] Il menu mostra `ministral-3b-latest`, `mistral-5-nano` e `mistral-5-flash` con ID e prezzi input/output; un modello custom o remoto senza listino mostra **Costo non disponibile**.
 - [ ] L'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions` e il modello `ministral-3b-latest`.
-- [ ] Con token valido, **Testa API e token** esegue `GET /v1/models` e mostra il numero di modelli restituito.
+- [ ] **Aggiorna modelli dall'endpoint** carica i modelli compatibili, conserva la selezione se esiste ancora e non la applica finché non viene premuto **Salva configurazione**.
+- [ ] Con token valido, **Testa API e token** esegue `GET /v1/models` e mostra il numero di modelli restituito senza sostituire l'elenco o la selezione.
 - [ ] Con token errato, il test mostra l'errore di autenticazione senza rivelare il token.
 - [ ] Il test può usare il token appena inserito oppure quello salvato; non invia comandi né contenuto delle notifiche.
 - [ ] La chiave è mascherata, esclusa da autofill e non viene mostrata dopo salvataggio o riapertura.

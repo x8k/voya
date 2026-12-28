@@ -15,7 +15,7 @@ object MistralModelCatalog {
     val defaults = listOf(
         MistralModelOption(
             MistralSettings.DEFAULT_MODEL_ID,
-            "Ministral 3 (3B) · più economico · 0,10 USD/M input e output",
+            "Ministral 3 (3B) · 0,10 USD/M input · 0,10 USD/M output",
         ),
         MistralModelOption(
             "mistral-5-nano",

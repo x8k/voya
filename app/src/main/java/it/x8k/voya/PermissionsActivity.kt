@@ -71,15 +71,16 @@ class PermissionsActivity : Activity() {
         })
         layout.addView(actionButton(R.string.runtime_permissions) {
             requestRuntimePermissions()
-        })
+        }.apply { id = R.id.runtime_permissions_button })
         layout.addView(actionButton(R.string.notifications_permission) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
+        }.apply { id = R.id.notification_settings_button })
         assistantRoleButton = actionButton(R.string.assistant_role_action) {
             requestAssistantRole()
-        }
+        }.apply { id = R.id.assistant_role_button }
         layout.addView(assistantRoleButton)
         statusText = TextView(this).apply {
+            id = R.id.permissions_status_text
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, dp(16))

@@ -18,7 +18,7 @@ App Android per un assistente vocale in stile Combadge. Mistral interpreta il co
 
 La home apre tre pagine separate:
 
-1. **Configurazione Mistral**: endpoint API, token e modello. Il pulsante **Testa API e token** esegue `GET /v1/models` con Bearer token e mostra l'esito senza inviare comandi o notifiche. Sono disponibili salvataggio e rimozione della chiave.
+1. **Configurazione Mistral**: endpoint API, token e modello selezionabile da un menu a discesa. I modelli predefiniti mostrano ID e prezzi input/output; per i modelli remoti senza listino noto viene indicato **Costo non disponibile**. **Aggiorna modelli dall'endpoint** esegue `GET /v1/models`, filtra i modelli compatibili con chat e function calling e conserva la selezione se è ancora disponibile. **Testa API e token** verifica separatamente la credenziale senza sostituire l'elenco. Sono disponibili salvataggio e rimozione della chiave.
 2. **Permessi**: permessi runtime per microfono, Bluetooth e notifiche, accesso al `NotificationListenerService` e ruolo **Digital assistant app**.
 3. **Informazioni app**: nome dell'applicazione, `versionName`, `versionCode`, tipo di build e filename APK previsto dalla build.
 
@@ -64,6 +64,12 @@ adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 Il file APK segue il formato `voya_v<versionName>-<versionCode>-<buildType>.apk`. Con la configurazione attuale il debug è `voya_v0.1.0-1-debug.apk` e la release è `voya_v0.1.0-1-release.apk`. La pagina **Informazioni app** legge nome, versione, build e tipo dall'applicazione installata; il filename è calcolato con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
 
 La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
+
+## Test automatici
+
+`./gradlew test` include test JVM e test Robolectric su API 35, compatibili con JDK 17. La suite copre il menu dei modelli con ID e prezzi, selezione e salvataggio, modelli custom, distinzione tra aggiornamento modelli e test delle credenziali, navigazione home, informazioni app, notifiche e conferme Phone/Signal, direttiva di lettura, mapper e store delle notifiche, permessi, blocco dell'assistente senza ruolo, endpoint e persistenza delle impostazioni.
+
+Questi test usano fake e non richiedono una chiave Mistral reale. Non dimostrano il funzionamento di Keystore/StrongBox, rete Mistral, microfono, TTS, Bluetooth o badge reale: per questi restano obbligatorie le prove su device in [`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md). La presenza di un test non dimostra che il run sia stato completato; l'esito va verificato nella CI del commit.
 
 ## Attivazione dal badge
 

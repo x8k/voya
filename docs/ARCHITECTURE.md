@@ -26,7 +26,9 @@ Pulsante Combadge / input di test / Digital assistant app
 
 ConfigurationActivity
   -> MistralSettingsStore + AndroidKeystoreCredentialStore
-  -> MistralModelService.testCredential() -> GET /v1/models
+  -> MistralModelCatalog + MistralModelAdapter -> Spinner con ID e prezzi
+  -> Aggiorna modelli: MistralModelService.list() -> GET /v1/models
+  -> Testa API e token: MistralModelService.testCredential() -> GET /v1/models
 
 PermissionsActivity
   -> permessi runtime, Notification Listener Settings e AssistantRoleManager
@@ -80,8 +82,9 @@ Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida 
 
 ## Test ed evidenze
 
-- Test JVM per finestra temporale, policy, controller, store, formattazione, numeri e direttive demo.
+- Test JVM per finestra temporale, policy, controller, store, normalizzazione, endpoint, formattazione, numeri e direttive.
 - Test HTTP con `HttpServer` su loopback per Bearer token, function calling, errori, parse della risposta e `GET /v1/models`.
+- Test Robolectric su API 35 per dropdown e prezzi dei modelli, selezione e persistenza, aggiornamento modelli con client fake, test credenziale separato, navigazione home, informazioni app, notifiche e conferme Phone/Signal, permessi, blocco dell'assistente senza ruolo, impostazioni e mapper delle notifiche.
 - Test che verificano la presenza del tool di lettura solo nel contesto autorizzato e il suo rifiuto fuori finestra.
-- Build APK, lint e test Android demandati alla CI. Un test scritto non è prova che il run sia stato completato.
+- Build APK, lint e test demandati alla CI. Un test scritto non è prova che il run sia stato completato.
 - Keystore, StrongBox, microfono, Bluetooth, notification access, TTS e Signal richiedono prove su device. Il badge reale richiede una verifica separata del protocollo HFP/BVRA o proprietario.

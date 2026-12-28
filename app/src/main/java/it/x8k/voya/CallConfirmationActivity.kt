@@ -43,12 +43,14 @@ class CallConfirmationActivity : Activity() {
             gravity = Gravity.CENTER
         })
         layout.addView(Button(this).apply {
+            id = R.id.call_confirm_button
             text = getString(
                 if (channel == CallChannel.PHONE) R.string.open_dialer else R.string.open_signal,
             )
             setOnClickListener { openCallChannel(channel, phoneNumber) }
         })
         layout.addView(Button(this).apply {
+            id = R.id.call_cancel_button
             text = getString(R.string.cancel)
             setOnClickListener { finish() }
         })

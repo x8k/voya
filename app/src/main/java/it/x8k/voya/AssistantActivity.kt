@@ -154,6 +154,7 @@ class AssistantActivity : Activity() {
             gravity = Gravity.CENTER
         })
         statusText = TextView(this).apply {
+            id = R.id.assistant_status_text
             text = getString(R.string.assistant_connecting)
             textSize = 18f
             gravity = Gravity.CENTER

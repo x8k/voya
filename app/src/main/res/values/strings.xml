@@ -64,8 +64,10 @@
     <string name="config_endpoint">Endpoint API</string>
     <string name="config_endpoint_hint">https://api.mistral.ai/v1/chat/completions</string>
     <string name="config_model">Modello</string>
-    <string name="config_model_hint">ministral-3b-latest</string>
     <string name="config_model_invalid">Inserisci un modello Mistral valido.</string>
+    <string name="config_model_price_unavailable">%1$s\nCosto non disponibile</string>
+    <string name="config_refresh_models">Aggiorna modelli dall\'endpoint</string>
+    <string name="config_models_updated">Elenco modelli aggiornato; salva per applicare.</string>
     <string name="config_test_api">Testa API e token</string>
     <string name="config_api_test_running">Test API in corso…</string>
     <string name="config_api_test_ok">API raggiungibile e token accettato. Modelli disponibili: %1$d.</string>

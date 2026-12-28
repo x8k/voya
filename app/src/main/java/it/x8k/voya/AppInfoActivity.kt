@@ -36,6 +36,7 @@ class AppInfoActivity : Activity() {
             gravity = Gravity.CENTER
         })
         layout.addView(TextView(this).apply {
+            id = R.id.app_info_details_text
             text = getString(
                 R.string.app_info_details,
                 appName,
