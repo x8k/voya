@@ -14,7 +14,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 ## Configurazione Mistral e permessi
 
 - [ ] La home apre tre pagine distinte: **Configurazione Mistral**, **Permessi** e **Informazioni app**.
-- [ ] **Informazioni app** mostra Voya, versione `0.5.0`, build version nel formato `AAAAMMGGZ-<sha5>`, version code `5`, tipo `debug` e un file nel formato `voya_v0.5.0-<AAAAMMGGZ>-<sha5>-5-debug.apk` sulla build debug corrente.
+- [ ] **Informazioni app** mostra Voya, versione `0.5.0`, build version nel formato `AAAAMMGG-<sha5>`, version code `5`, tipo `debug` e un file nel formato `voya_v0.5.0-<AAAAMMGG>-<sha5>-5-debug.apk` sulla build debug corrente.
 - [ ] La pagina Mistral contiene endpoint, token, menu a discesa dei modelli, **Aggiorna modelli dall'endpoint**, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo.
 - [ ] Il menu mostra `ministral-3b-latest`, `mistral-5-nano` e `mistral-5-flash` con ID e prezzi input/output; un modello custom o remoto senza listino mostra **Costo non disponibile**.
 - [ ] L'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions` e il modello `ministral-3b-latest`.
@@ -115,8 +115,8 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Il launcher mostra la nuova icona delta colorata senza errori di rendering.
 - [ ] Le notifiche persistenti e di conferma usano la variante bianca `ic_voya_notification`.
 - [ ] La CI del commit termina con test, `assembleDebug`, `assembleRelease`, `lintDebug` e `lintRelease` verdi.
-- [ ] L'artifact `voya-debug-apk` contiene un file `voya_v0.5.0-<AAAAMMGGZ>-<sha5>-5-debug.apk` e l'APK si installa con `adb install -r`.
-- [ ] La build release produce `voya_v0.5.0-<AAAAMMGGZ>-<sha5>-5-release.apk`; dopo un cambio di versione o build, nome del file e pagina **Informazioni app** restano allineati.
+- [ ] L'artifact `voya-debug-apk` contiene un file `voya_v0.5.0-<AAAAMMGG>-<sha5>-5-debug.apk` e l'APK si installa con `adb install -r`.
+- [ ] La build release produce `voya_v0.5.0-<AAAAMMGG>-<sha5>-5-release.apk`; dopo un cambio di versione o build, nome del file e pagina **Informazioni app** restano allineati.
 
 ## Combadge reale: non eseguito
 
