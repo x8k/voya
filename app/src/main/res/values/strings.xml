@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Brezza</string>
-    <string name="app_title">Brezza Compute</string>
+    <string name="app_name">Voya</string>
+    <string name="app_title">Voya Compute</string>
     <string name="initial_status">Apri Configurazione per collegare direttamente Mistral</string>
     <string name="notifications_permission">Abilita accesso notifiche</string>
     <string name="activate_combadge">Attiva combadge</string>
@@ -29,10 +29,10 @@
     <string name="open_signal">Apri Signal</string>
     <string name="cancel">Annulla</string>
     <string name="no_app_available">Nessuna app disponibile per questa azione</string>
-    <string name="call_confirmation_title">Conferma richiesta Brezza</string>
+    <string name="call_confirmation_title">Conferma richiesta Voya</string>
     <string name="confirm_phone_message">Tocca per aprire il dialer e confermare</string>
     <string name="confirm_signal_message">Tocca per aprire la chat Signal e avviare la chiamata</string>
-    <string name="combadge_notification_title">Brezza combadge attivo</string>
+    <string name="combadge_notification_title">Voya combadge attivo</string>
     <string name="combadge_notification_text">Usa Parla per simulare il pulsante del combadge</string>
     <string name="speak_action">Parla</string>
     <string name="stop_action">Stop</string>
@@ -41,17 +41,17 @@
     <string name="assistant_role_action">Imposta come Digital assistant app</string>
     <string name="assistant_role_held">Digital assistant app attiva</string>
     <string name="assistant_role_unavailable">Ruolo assistente non disponibile: apri le impostazioni voce</string>
-    <string name="assistant_role_required">Brezza non è l\'assistente predefinito. Aprila e concedi il ruolo dalla pagina Configurazione.</string>
+    <string name="assistant_role_required">Voya non è l\'assistente predefinito. Aprila e concedi il ruolo dalla pagina Configurazione.</string>
     <string name="assistant_connecting">Connessione al badge Bluetooth…</string>
     <string name="assistant_listening">Ascolto: di\' Compute seguito dal comando</string>
     <string name="assistant_bluetooth_error">Badge non disponibile o sessione voce occupata. Puoi usare il microfono del telefono.</string>
     <string name="assistant_phone_microphone">Usa microfono del telefono</string>
-    <string name="assistant_open_main">Apri Brezza</string>
+    <string name="assistant_open_main">Apri Voya</string>
     <string name="assistant_stop">Interrompi</string>
     <string name="assistant_timeout">Sessione voce terminata</string>
     <string name="open_configuration">Configurazione Mistral</string>
     <string name="configuration_title">Configurazione</string>
-    <string name="configuration_description">Questa è l\'unica pagina delle impostazioni dell\'app. Brezza chiama direttamente le API Mistral, senza backend.</string>
+    <string name="configuration_description">Questa è l\'unica pagina delle impostazioni dell\'app. Voya chiama direttamente le API Mistral, senza backend.</string>
     <string name="configuration_summary">Modello: %1$s\n%2$s · %3$s</string>
     <string name="config_api_key">Chiave API Mistral</string>
     <string name="config_api_key_hint">Nuova chiave API (vuoto = mantieni quella salvata)</string>

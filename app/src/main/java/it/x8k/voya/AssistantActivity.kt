@@ -1,0 +1,217 @@
+package it.x8k.voya
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import it.x8k.voya.core.AssistantContract
+import it.x8k.voya.core.CombadgeController
+import it.x8k.voya.platform.AndroidSpeechInput
+import it.x8k.voya.platform.AssistantRoleManager
+import it.x8k.voya.platform.HeadsetVoiceSession
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class AssistantActivity : Activity() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var container: AppContainer
+    private lateinit var speechInput: AndroidSpeechInput
+    private lateinit var voiceSession: HeadsetVoiceSession
+    private lateinit var controller: CombadgeController
+    private lateinit var ioExecutor: ExecutorService
+    private lateinit var statusText: TextView
+    private var pendingPermissionAction: (() -> Unit)? = null
+    private val timeout = Runnable {
+        if (::controller.isInitialized) {
+            controller.stop()
+            voiceSession.stop()
+            statusText.text = getString(R.string.assistant_timeout)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        configureLockScreen()
+        container = (application as VoyaApplication).container
+        buildContent()
+        if (!AssistantContract.isActivationAction(intent.action)) {
+            finish()
+            return
+        }
+        if (!AssistantRoleManager.isHeld(this)) {
+            statusText.text = getString(R.string.assistant_role_required)
+            return
+        }
+        initializeController()
+        activate()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (AssistantContract.isActivationAction(intent.action) && AssistantRoleManager.isHeld(this)) {
+            if (!::controller.isInitialized) {
+                initializeController()
+            }
+            activate()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != PERMISSIONS_REQUEST) {
+            return
+        }
+        val action = pendingPermissionAction
+        pendingPermissionAction = null
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            action?.invoke()
+        } else {
+            statusText.text = getString(R.string.permissions_denied)
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(timeout)
+        if (::controller.isInitialized) {
+            controller.stop()
+            speechInput.close()
+            voiceSession.close()
+            ioExecutor.shutdownNow()
+        }
+        super.onDestroy()
+    }
+
+    private fun initializeController() {
+        speechInput = AndroidSpeechInput(this)
+        voiceSession = HeadsetVoiceSession(this)
+        ioExecutor = Executors.newSingleThreadExecutor()
+        val mainExecutor = Executor { command -> runOnUiThread(command) }
+        controller = CombadgeController(
+            speechInput = speechInput,
+            gatewayProvider = container.gatewayProvider,
+            directiveHandler = container.directiveHandler,
+            speechOutput = container.speechOutput,
+            store = container.store,
+            ioExecutor = ioExecutor,
+            callbackExecutor = mainExecutor,
+        )
+    }
+
+    private fun activate() {
+        mainHandler.removeCallbacks(timeout)
+        voiceSession.stop()
+        withPermissions {
+            statusText.text = getString(R.string.assistant_connecting)
+            voiceSession.start { started ->
+                if (started) {
+                    startListening()
+                } else {
+                    statusText.text = getString(R.string.assistant_bluetooth_error)
+                }
+            }
+        }
+    }
+
+    private fun startListening() {
+        statusText.text = getString(R.string.assistant_listening)
+        controller.onCombadgePressed()
+        mainHandler.removeCallbacks(timeout)
+        mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+    }
+
+    private fun buildContent() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 48, 48, 48)
+        }
+        layout.addView(TextView(this).apply {
+            text = getString(R.string.app_title)
+            textSize = 26f
+            gravity = Gravity.CENTER
+        })
+        statusText = TextView(this).apply {
+            text = getString(R.string.assistant_connecting)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, 32, 0, 32)
+        }
+        layout.addView(statusText)
+        layout.addView(Button(this).apply {
+            text = getString(R.string.assistant_phone_microphone)
+            setOnClickListener {
+                if (::controller.isInitialized) {
+                    withPermissions {
+                        voiceSession.stop()
+                        startListening()
+                    }
+                }
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = getString(R.string.assistant_open_main)
+            setOnClickListener {
+                startActivity(Intent(this@AssistantActivity, MainActivity::class.java))
+                finish()
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = getString(R.string.assistant_stop)
+            setOnClickListener { finish() }
+        })
+        setContentView(layout)
+    }
+
+    private fun configureLockScreen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+            )
+        }
+    }
+
+    private fun withPermissions(action: () -> Unit) {
+        val required = requiredPermissions()
+        if (required.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+            action()
+            return
+        }
+        pendingPermissionAction = action
+        requestPermissions(required, PERMISSIONS_REQUEST)
+    }
+
+    private fun requiredPermissions(): Array<String> = buildList {
+        add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }.toTypedArray()
+
+    private companion object {
+        const val PERMISSIONS_REQUEST = 43
+        const val SESSION_TIMEOUT_MS = 60_000L
+    }
+}

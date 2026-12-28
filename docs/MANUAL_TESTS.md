@@ -32,7 +32,7 @@ Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite
 - [ ] Un screenshot o una registrazione della pagina Configurazione mostra una schermata oscurata/`FLAG_SECURE` e non la chiave.
 - [ ] La pagina non compare nei recent tasks e il campo non viene compilato da un password manager.
 - [ ] Le SharedPreferences contengono soltanto il payload cifrato, mai la chiave API in chiaro; non condividere il file durante la verifica.
-- [ ] Cloud backup e trasferimento dispositivo escludono `brezza_credentials.xml` e `brezza_settings.xml`; `allowBackup` risulta falso.
+- [ ] Cloud backup e trasferimento dispositivo escludono `voya_credentials.xml` e `voya_settings.xml`; `allowBackup` risulta falso.
 - [ ] La rimozione della chiave elimina payload e alias Keystore; una nuova chiave può essere salvata dopo la rimozione.
 - [ ] Su dispositivo locked, rooted o con Keystore non disponibile, l'errore non espone dettagli crittografici o segreti.
 
@@ -41,7 +41,7 @@ Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite
 - [ ] Con combadge attivo, una nuova notifica produce due beep e nessun parlato.
 - [ ] “leggi” senza wake word legge soltanto l'ultima notifica non letta.
 - [ ] Una seconda notifica sostituisce la precedente.
-- [ ] Le notifiche dell'app Brezza e i group summary sono ignorati.
+- [ ] Le notifiche dell'app Voya e i group summary sono ignorati.
 - [ ] Con combadge fermo non partono alert; aprendo l'app resta visibile l'ultima notifica ricevuta.
 - [ ] Una notifica messaging reale espone titolo/testo attesi oppure viene annotata come limite del mapper.
 - [ ] Durante una richiesta live, a Mistral arriva `has_pending_notification` ma non il titolo o il testo della notifica.
@@ -60,9 +60,9 @@ Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite
 
 - [ ] Il pulsante in Configurazione mostra la richiesta di sistema e, dopo il consenso, il ruolo risulta attivo.
 - [ ] Senza ruolo concesso, un intent di attivazione non avvia il microfono.
-- [ ] `adb shell am start -n it.x8k.brezza/.AssistantActivity -a android.intent.action.ASSIST` apre la sessione.
-- [ ] `adb shell am start -n it.x8k.brezza/.AssistantActivity -a android.intent.action.VOICE_COMMAND` apre la sessione.
-- [ ] Con un badge HFP/BVRA, il pulsante attiva Brezza entro il timeout di sistema di circa 5 secondi.
+- [ ] `adb shell am start -n it.x8k.voya/.AssistantActivity -a android.intent.action.ASSIST` apre la sessione.
+- [ ] `adb shell am start -n it.x8k.voya/.AssistantActivity -a android.intent.action.VOICE_COMMAND` apre la sessione.
+- [ ] Con un badge HFP/BVRA, il pulsante attiva Voya entro il timeout di sistema di circa 5 secondi.
 - [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato; **Interrompi** chiama `stopVoiceRecognition` e rilascia il routing audio.
 - [ ] Il fallback **Usa microfono del telefono** funziona senza badge.
 - [ ] Con schermo bloccato, l'attivazione mostra l'activity e non espone notifiche senza il comando esplicito “leggi”.

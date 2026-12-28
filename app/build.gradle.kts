@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace = "it.x8k.brezza"
+    namespace = "it.x8k.voya"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "it.x8k.brezza"
+        applicationId = "it.x8k.voya"
         minSdk = 26
         targetSdk = 37
         versionCode = 1

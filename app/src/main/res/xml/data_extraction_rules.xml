@@ -2,12 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />
-        <exclude domain="sharedpref" path="brezza_credentials.xml" />
-        <exclude domain="sharedpref" path="brezza_settings.xml" />
+        <exclude domain="sharedpref" path="voya_credentials.xml" />
+        <exclude domain="sharedpref" path="voya_settings.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="." />
-        <exclude domain="sharedpref" path="brezza_credentials.xml" />
-        <exclude domain="sharedpref" path="brezza_settings.xml" />
+        <exclude domain="sharedpref" path="voya_credentials.xml" />
+        <exclude domain="sharedpref" path="voya_settings.xml" />
     </device-transfer>
 </data-extraction-rules>

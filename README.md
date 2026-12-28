@@ -1,4 +1,4 @@
-# Brezza
+# Voya
 
 App Android unica per un assistente vocale in stile combadge. **Compute** interpreta i comandi tramite le API Mistral direttamente dal telefono; non esiste un frontend separato, un backend o un server locale. Android esegue solo azioni consentite e con conferma utente.
 
@@ -29,13 +29,13 @@ Un endpoint personalizzato riceve la chiave API nell'header `Authorization` e i 
 
 ## Protezione delle credenziali
 
-- La chiave API è cifrata con **AES-GCM a 256 bit**, IV casuale di 96 bit, tag di autenticazione di 128 bit e Additional Authenticated Data specifico di Brezza.
+- La chiave API è cifrata con **AES-GCM a 256 bit**, IV casuale di 96 bit, tag di autenticazione di 128 bit e Additional Authenticated Data specifico di Voya.
 - La chiave di cifratura è generata in **Android Keystore** e non è esportabile. Su Android 9+ viene richiesto **StrongBox KeyMint** quando il dispositivo lo supporta; in caso di indisponibilità si usa il Keystore di sistema.
 - Nella UI la chiave non viene mai riletta in chiaro. Autofill è disabilitato per il campo, la pagina usa `FLAG_SECURE` ed è esclusa dai recent tasks.
 - Il cifrato risiede in SharedPreferences private. `allowBackup` è disattivato e le regole escludono credenziali e impostazioni da cloud backup e trasferimento dispositivo.
 - La chiave API viene decifrata in memoria soltanto quando serve una richiesta Mistral. L'architettura senza backend elimina il server, ma non può proteggere il segreto da un dispositivo rooted o compromesso: Android Keystore protegge la chiave di cifratura, non rende impossibile ogni compromissione dell'app in esecuzione.
 
-Dettagli nelle [regole di backup](app/src/main/res/xml/data_extraction_rules.xml) e nell'[adapter Keystore](app/src/main/java/it/x8k/brezza/platform/AndroidKeystoreCredentialStore.kt).
+Dettagli nelle [regole di backup](app/src/main/res/xml/data_extraction_rules.xml) e nell'[adapter Keystore](app/src/main/java/it/x8k/voya/platform/AndroidKeystoreCredentialStore.kt).
 
 ## Requisiti e compilazione
 
@@ -55,7 +55,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Prova in modalità demo
 
-1. Installa e apri Brezza.
+1. Installa e apri Voya.
 2. Apri **Configurazione Mistral** e attiva **Modalità demo locale**.
 3. Sempre in Configurazione, concedi **Accesso notifiche**.
 4. Torna nella home e tocca **Attiva combadge**, concedendo microfono/notifiche.
@@ -70,7 +70,7 @@ Per usare Mistral reale, disattiva la demo, inserisci la chiave e salva la confi
 
 1. Apri **Configurazione Mistral** e tocca **Imposta come Digital assistant app**, quindi concedi il ruolo di assistente predefinito.
 2. Collega il badge in HFP e premi il pulsante: se invia BVRA, Android avvia `ACTION_VOICE_COMMAND`.
-3. Brezza chiama `startVoiceRecognition(device)`, apre la sessione audio e avvia l'ascolto. Di' **“Compute”** seguito dal comando, oppure **“leggi”** con una notifica in attesa.
+3. Voya chiama `startVoiceRecognition(device)`, apre la sessione audio e avvia l'ascolto. Di' **“Compute”** seguito dal comando, oppure **“leggi”** con una notifica in attesa.
 4. **Interrompi** oppure il timeout di 60 secondi rilascia riconoscimento vocale e routing audio.
 
 Senza ruolo assistente concesso, `AssistantActivity` non attiva il microfono. Il pulsante **Usa microfono del telefono** permette di collaudare gli intent senza badge.
@@ -89,7 +89,7 @@ Riferimenti: [ruolo assistente Android](https://developer.android.com/reference/
 
 - L'attivazione reale usa il ruolo Digital assistant app e gli intent di sistema, ma deve essere verificata sul badge: se non invia BVRA servirà il suo protocollo specifico.
 - L'ascolto è push-to-talk, non una hotword sempre attiva. L'attivazione da badge apre una activity visibile per rispettare le limitazioni Android su microfono e audio in background.
-- La compatibilità del badge con Siri non permette a Brezza di sostituire Siri su iOS: eventualmente servirà un'integrazione SiriKit/Shortcuts separata.
+- La compatibilità del badge con Siri non permette a Voya di sostituire Siri su iOS: eventualmente servirà un'integrazione SiriKit/Shortcuts separata.
 - Phone non effettua chiamate silenziose: usa `ACTION_DIAL`. Signal non espone un'API pubblica per chiamate arbitrarie: nessuna automazione tramite accessibilità.
 - Le notifiche sono in memoria e vanno perse alla morte del processo. Formati messaging personalizzati possono richiedere mapper aggiuntivi.
 - Proton è escluso da questo incremento.

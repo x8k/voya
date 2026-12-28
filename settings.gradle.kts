@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Brezza"
+rootProject.name = "Voya"
 include(":app")
