@@ -2,6 +2,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 plugins {
     id("com.android.application")
@@ -20,7 +21,7 @@ fun gitOutput(directory: File, vararg command: String): String? = try {
 
 val commitTimestamp = gitOutput(rootDir, "git", "log", "-1", "--format=%ct")?.toLongOrNull()
 val gitBuildDate = commitTimestamp?.let {
-    DateTimeFormatter.BASIC_ISO_DATE.format(
+    DateTimeFormatter.ofPattern("yyyyMMdd", Locale.ROOT).format(
         Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC),
     )
 }
@@ -46,8 +47,8 @@ android {
         applicationId = "it.x8k.voya"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         buildConfigField("String", "VOYA_BUILD_VERSION", "\"$buildVersion\"")
     }
 
