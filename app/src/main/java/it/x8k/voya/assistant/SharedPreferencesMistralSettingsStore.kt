@@ -12,7 +12,10 @@ class SharedPreferencesMistralSettingsStore(context: Context) : MistralSettingsS
     )
 
     init {
-        preferences.edit().remove(OLD_BACKEND_URL).apply()
+        preferences.edit()
+            .remove(OLD_BACKEND_URL)
+            .remove(KEY_DEMO_MODE)
+            .apply()
     }
 
     override fun load(): MistralSettings = MistralSettings(
@@ -20,7 +23,6 @@ class SharedPreferencesMistralSettingsStore(context: Context) : MistralSettingsS
             ?: MistralSettings.DEFAULT_ENDPOINT,
         modelId = preferences.getString(KEY_MODEL, MistralSettings.DEFAULT_MODEL_ID)
             ?: MistralSettings.DEFAULT_MODEL_ID,
-        demoMode = preferences.getBoolean(KEY_DEMO_MODE, false),
     )
 
     override fun save(settings: MistralSettings) {
@@ -29,14 +31,14 @@ class SharedPreferencesMistralSettingsStore(context: Context) : MistralSettingsS
         if (model.isEmpty() || model.length > 200) {
             throw AssistantException(
                 "Invalid Mistral model",
-                "Seleziona un modello Mistral valido.",
+                "Inserisci un modello Mistral valido.",
             )
         }
         preferences.edit()
             .putString(KEY_ENDPOINT, endpoint)
             .putString(KEY_MODEL, model)
-            .putBoolean(KEY_DEMO_MODE, settings.demoMode)
             .remove(OLD_BACKEND_URL)
+            .remove(KEY_DEMO_MODE)
             .apply()
     }
 

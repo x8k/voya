@@ -4,7 +4,6 @@ import it.x8k.voya.core.AssistantException
 import it.x8k.voya.core.CredentialProtection
 import it.x8k.voya.core.CredentialStore
 import it.x8k.voya.core.CredentialStoreException
-import it.x8k.voya.core.DemoAssistantGateway
 import it.x8k.voya.core.MistralSettings
 import it.x8k.voya.core.MistralSettingsStore
 import org.junit.Assert.assertEquals
@@ -15,17 +14,6 @@ import org.junit.Test
 class MistralAssistantGatewayProviderTest {
     private val settingsStore = FakeSettingsStore()
     private val credentialStore = FakeCredentialStore()
-
-    @Test
-    fun demoModeDoesNotReadCredential() {
-        settingsStore.settings = MistralSettings(demoMode = true)
-        val provider = MistralAssistantGatewayProvider(settingsStore, credentialStore)
-
-        val gateway = provider.get()
-
-        assertTrue(gateway is DemoAssistantGateway)
-        assertEquals(0, credentialStore.readCount)
-    }
 
     @Test
     fun liveModeUsesSettingsAndSecureCredential() {

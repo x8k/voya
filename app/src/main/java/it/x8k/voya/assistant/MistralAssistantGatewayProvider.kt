@@ -5,7 +5,6 @@ import it.x8k.voya.core.AssistantGateway
 import it.x8k.voya.core.AssistantGatewayProvider
 import it.x8k.voya.core.CredentialStore
 import it.x8k.voya.core.CredentialStoreException
-import it.x8k.voya.core.DemoAssistantGateway
 import it.x8k.voya.core.MistralSettingsStore
 
 class MistralAssistantGatewayProvider(
@@ -14,9 +13,6 @@ class MistralAssistantGatewayProvider(
 ) : AssistantGatewayProvider {
     override fun get(): AssistantGateway {
         val settings = settingsStore.load()
-        if (settings.demoMode) {
-            return DemoAssistantGateway()
-        }
         val apiKey = try {
             credentialStore.readCredential()
         } catch (_: CredentialStoreException) {

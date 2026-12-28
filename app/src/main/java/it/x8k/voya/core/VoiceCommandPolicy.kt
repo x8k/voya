@@ -2,30 +2,18 @@ package it.x8k.voya.core
 
 sealed interface VoiceCommand {
     data class Assistant(val command: String) : VoiceCommand
-    data object ReadLatestNotification : VoiceCommand
-    data object RequestWakeWord : VoiceCommand
     data object RequestCommand : VoiceCommand
 }
 
 class VoiceCommandPolicy {
-    fun evaluate(transcript: String, hasUnreadNotification: Boolean): VoiceCommand {
-        val normalized = TextNormalizer.normalize(transcript)
-        if (hasUnreadNotification && normalized in readPhrases) {
-            return VoiceCommand.ReadLatestNotification
+    fun evaluate(transcript: String): VoiceCommand {
+        if (transcript.isBlank()) {
+            return VoiceCommand.RequestCommand
         }
         return when (val result = WakeWordDetector.extract(transcript)) {
             is WakeWordResult.Command -> VoiceCommand.Assistant(result.text)
             WakeWordResult.Empty -> VoiceCommand.RequestCommand
-            WakeWordResult.Missing -> VoiceCommand.RequestWakeWord
+            WakeWordResult.Missing -> VoiceCommand.Assistant(transcript.trim())
         }
-    }
-
-    private companion object {
-        val readPhrases = setOf(
-            "leggi",
-            "leggi la notifica",
-            "leggi l ultima notifica",
-            "leggi ultima notifica",
-        )
     }
 }

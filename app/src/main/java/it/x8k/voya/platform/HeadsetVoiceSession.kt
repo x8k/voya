@@ -2,29 +2,30 @@ package it.x8k.voya.platform
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 
 @SuppressLint("MissingPermission")
-class HeadsetVoiceSession(context: Context) {
+class HeadsetVoiceSession(
+    context: Context,
+    private val audioRouter: BluetoothAudioRouter,
+) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bluetoothAdapter = appContext.getSystemService(BluetoothManager::class.java)?.adapter
-    private val audioManager = appContext.getSystemService(AudioManager::class.java)
+    private val owner = "headset-${System.identityHashCode(this)}"
     private var headset: BluetoothHeadset? = null
     private var activeDevice: BluetoothDevice? = null
     private var startRequested = false
     private var startCallback: ((Boolean) -> Unit)? = null
+    private var routeHeld = false
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -43,6 +44,8 @@ class HeadsetVoiceSession(context: Context) {
                     return@post
                 }
                 headset = null
+                activeDevice = null
+                releaseAudioRoute()
                 finishStart(false)
             }
         }
@@ -72,9 +75,15 @@ class HeadsetVoiceSession(context: Context) {
         mainHandler.post {
             startRequested = false
             startCallback = null
-            activeDevice?.let { device -> headset?.stopVoiceRecognition(device) }
+            activeDevice?.let { device ->
+                try {
+                    headset?.stopVoiceRecognition(device)
+                } catch (_: Exception) {
+                    // The profile may already be disconnected.
+                }
+            }
             activeDevice = null
-            clearAudioRoute()
+            releaseAudioRoute()
         }
     }
 
@@ -106,8 +115,14 @@ class HeadsetVoiceSession(context: Context) {
             return
         }
         activeDevice = device
-        routeAudio()
-        finishStart(current.startVoiceRecognition(device))
+        audioRouter.acquire(owner)
+        routeHeld = true
+        val started = try {
+            current.startVoiceRecognition(device)
+        } catch (_: Exception) {
+            false
+        }
+        finishStart(started)
     }
 
     private fun finishStart(result: Boolean) {
@@ -117,47 +132,18 @@ class HeadsetVoiceSession(context: Context) {
         startRequested = false
         if (!result) {
             activeDevice = null
-            clearAudioRoute()
+            releaseAudioRoute()
         }
         val callback = startCallback
         startCallback = null
         callback?.invoke(result)
     }
 
-    private fun routeAudio() {
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val device = audioManager.availableCommunicationDevices
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
-                ?: audioManager.availableCommunicationDevices
-                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
-            if (device != null) {
-                audioManager.setCommunicationDevice(device)
-            }
-        } else {
-            routeLegacyAudio()
+    private fun releaseAudioRoute() {
+        if (routeHeld) {
+            audioRouter.release(owner)
+            routeHeld = false
         }
-    }
-
-    private fun clearAudioRoute() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audioManager.clearCommunicationDevice()
-        } else {
-            clearLegacyAudio()
-        }
-        audioManager.mode = AudioManager.MODE_NORMAL
-    }
-
-    @Suppress("DEPRECATION")
-    private fun routeLegacyAudio() {
-        audioManager.startBluetoothSco()
-        audioManager.isBluetoothScoOn = true
-    }
-
-    @Suppress("DEPRECATION")
-    private fun clearLegacyAudio() {
-        audioManager.stopBluetoothSco()
-        audioManager.isBluetoothScoOn = false
     }
 
     private fun hasBluetoothPermission(): Boolean =

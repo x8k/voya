@@ -31,10 +31,12 @@ class AssistantActivity : Activity() {
     private lateinit var ioExecutor: ExecutorService
     private lateinit var statusText: TextView
     private var pendingPermissionAction: (() -> Unit)? = null
+    private var notificationReadForNextSession = false
     private val timeout = Runnable {
         if (::controller.isInitialized) {
             controller.stop()
             voiceSession.stop()
+            notificationReadForNextSession = false
             statusText.text = getString(R.string.assistant_timeout)
         }
     }
@@ -81,6 +83,7 @@ class AssistantActivity : Activity() {
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
             action?.invoke()
         } else {
+            notificationReadForNextSession = false
             statusText.text = getString(R.string.permissions_denied)
         }
     }
@@ -98,7 +101,7 @@ class AssistantActivity : Activity() {
 
     private fun initializeController() {
         speechInput = AndroidSpeechInput(this)
-        voiceSession = HeadsetVoiceSession(this)
+        voiceSession = HeadsetVoiceSession(this, container.bluetoothAudioRouter)
         ioExecutor = Executors.newSingleThreadExecutor()
         val mainExecutor = Executor { command -> runOnUiThread(command) }
         controller = CombadgeController(
@@ -107,6 +110,7 @@ class AssistantActivity : Activity() {
             directiveHandler = container.directiveHandler,
             speechOutput = container.speechOutput,
             store = container.store,
+            notificationWindow = container.notificationWindow,
             ioExecutor = ioExecutor,
             callbackExecutor = mainExecutor,
         )
@@ -114,6 +118,7 @@ class AssistantActivity : Activity() {
 
     private fun activate() {
         mainHandler.removeCallbacks(timeout)
+        notificationReadForNextSession = controller.captureNotificationInteraction()
         voiceSession.stop()
         withPermissions {
             statusText.text = getString(R.string.assistant_connecting)
@@ -121,6 +126,7 @@ class AssistantActivity : Activity() {
                 if (started) {
                     startListening()
                 } else {
+                    notificationReadForNextSession = false
                     statusText.text = getString(R.string.assistant_bluetooth_error)
                 }
             }
@@ -128,8 +134,10 @@ class AssistantActivity : Activity() {
     }
 
     private fun startListening() {
+        val allowNotificationRead = notificationReadForNextSession
+        notificationReadForNextSession = false
         statusText.text = getString(R.string.assistant_listening)
-        controller.onCombadgePressed()
+        controller.onCombadgePressed(allowNotificationRead)
         mainHandler.removeCallbacks(timeout)
         mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
     }

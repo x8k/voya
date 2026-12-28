@@ -14,6 +14,6 @@ class MistralAssistantGateway(
     override fun interpret(command: String, context: AssistantContext): AssistantDirective {
         val request = buildMistralRequest(command, context, model)
         val response = MistralHttp.request(endpoint, apiKey, body = request)
-        return parseMistralResponse(response)
+        return parseMistralResponse(response, context)
     }
 }

@@ -31,6 +31,10 @@
             android:exported="false"
             android:windowSoftInputMode="stateHidden" />
         <activity
+            android:name=".PermissionsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity
             android:name=".CallConfirmationActivity"
             android:exported="false" />
         <activity

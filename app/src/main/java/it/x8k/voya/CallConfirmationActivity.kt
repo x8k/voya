@@ -59,7 +59,13 @@ class CallConfirmationActivity : Activity() {
         val callIntent = if (channel == CallChannel.PHONE) {
             Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phoneNumber.value, null))
         } else {
-            Intent(Intent.ACTION_VIEW, Uri.parse(SignalLinkBuilder.build(phoneNumber)))
+            val link = SignalLinkBuilder.build(phoneNumber)
+            if (link == null) {
+                Toast.makeText(this, SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE, Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+            Intent(Intent.ACTION_VIEW, Uri.parse(link))
         }
         try {
             startActivity(callIntent)

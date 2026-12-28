@@ -42,6 +42,7 @@ class NotificationCenterTest {
             "Notifica da Signal. Ciao",
             NotificationSpeechFormatter().format(read),
         )
+        assertEquals(null, ReadLatestNotificationUseCase(store).execute())
     }
 
     private companion object {

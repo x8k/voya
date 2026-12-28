@@ -7,9 +7,11 @@ import it.x8k.voya.assistant.SharedPreferencesMistralSettingsStore
 import it.x8k.voya.core.InMemoryNotificationEventDispatcher
 import it.x8k.voya.core.InMemoryPendingNotificationStore
 import it.x8k.voya.core.NotificationCenter
+import it.x8k.voya.core.NotificationInteractionWindow
 import it.x8k.voya.platform.AndroidKeystoreCredentialStore
 import it.x8k.voya.platform.AndroidSpeechOutput
 import it.x8k.voya.platform.AppDirectiveHandler
+import it.x8k.voya.platform.BluetoothAudioRouter
 import it.x8k.voya.platform.CallConfirmationNotifier
 import it.x8k.voya.platform.ToneAlertPlayer
 
@@ -18,11 +20,13 @@ class AppContainer(context: Context) {
     val store = InMemoryPendingNotificationStore()
     val dispatcher = InMemoryNotificationEventDispatcher()
     val notificationCenter = NotificationCenter(store, dispatcher, appContext.packageName)
+    val notificationWindow = NotificationInteractionWindow()
     val credentialStore = AndroidKeystoreCredentialStore(appContext)
     val settingsStore = SharedPreferencesMistralSettingsStore(appContext)
     val gatewayProvider = MistralAssistantGatewayProvider(settingsStore, credentialStore)
-    val speechOutput by lazy { AndroidSpeechOutput(appContext) }
-    val alertPlayer by lazy { ToneAlertPlayer() }
+    val bluetoothAudioRouter by lazy { BluetoothAudioRouter(appContext) }
+    val speechOutput by lazy { AndroidSpeechOutput(appContext, bluetoothAudioRouter) }
+    val alertPlayer by lazy { ToneAlertPlayer(bluetoothAudioRouter) }
     val callRequestNotifier by lazy { CallConfirmationNotifier(appContext) }
     val directiveHandler by lazy {
         AppDirectiveHandler(store, speechOutput, callRequestNotifier)

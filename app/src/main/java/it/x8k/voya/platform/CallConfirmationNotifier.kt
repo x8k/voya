@@ -31,7 +31,7 @@ class CallConfirmationNotifier(
             context.getString(R.string.confirm_signal_message)
         }
         val notification = Notification.Builder(context, VoyaNotifications.CALL_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_voya)
+            .setSmallIcon(R.drawable.ic_voya_notification)
             .setContentTitle(context.getString(R.string.call_confirmation_title))
             .setContentText(message)
             .setCategory(Notification.CATEGORY_CALL)

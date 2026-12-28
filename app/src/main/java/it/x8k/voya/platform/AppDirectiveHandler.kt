@@ -8,6 +8,7 @@ import it.x8k.voya.core.DirectiveHandler
 import it.x8k.voya.core.NotificationSpeechFormatter
 import it.x8k.voya.core.PendingNotificationStore
 import it.x8k.voya.core.ReadLatestNotificationUseCase
+import it.x8k.voya.core.SignalLinkBuilder
 import it.x8k.voya.core.SpeechOutput
 
 class AppDirectiveHandler(
@@ -29,9 +30,15 @@ class AppDirectiveHandler(
             is AssistantDirective.DialPhone -> callRequestNotifier.notify(
                 CallRequest(CallChannel.PHONE, directive.number),
             )
-            is AssistantDirective.OpenSignalChat -> callRequestNotifier.notify(
-                CallRequest(CallChannel.SIGNAL, directive.number),
-            )
+            is AssistantDirective.OpenSignalChat -> {
+                if (directive.number.startsWith("+")) {
+                    callRequestNotifier.notify(
+                        CallRequest(CallChannel.SIGNAL, directive.number),
+                    )
+                } else {
+                    speechOutput.speak(SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE)
+                }
+            }
             is AssistantDirective.Speak -> speechOutput.speak(directive.text)
         }
     }

@@ -1,84 +1,97 @@
 # Checklist manuale Android
 
-Le prove seguenti richiedono un dispositivo o emulatore; non sono state eseguite nella sandbox senza device. Per le prove Mistral reali usare una chiave personale senza copiarla in log, screenshot o repository.
+Le prove seguenti richiedono un dispositivo o emulatore. Non risultano eseguite durante questa modifica. Per le prove Mistral reali usare una chiave personale senza copiarla in log, screenshot o repository.
 
 ## Prerequisiti
 
-- Android 17, app debug installata.
+- Android 17 per il collaudo con target SDK 37; l'app dichiara minSdk 26.
 - Connessione di rete e chiave API Mistral valida per le prove live.
-- Servizio recognition Android disponibile per la prova vocale.
-- Per il badge: ruolo **Digital assistant app** concesso dalla pagina Configurazione e permesso `BLUETOOTH_CONNECT`.
+- Servizio di riconoscimento vocale Android disponibile.
+- Per il badge: ruolo **Digital assistant app**, permesso `BLUETOOTH_CONNECT` e profilo HFP/BVRA verificato.
 
-## Configurazione unica e Mistral
+## Configurazione Mistral e permessi
 
-- [ ] La home mostra il pulsante Configurazione e il riepilogo, ma nessun campo chiave, endpoint, modello, demo, accesso notifiche o ruolo assistente.
-- [ ] Nella pagina Configurazione l'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions`.
-- [ ] Il modello predefinito è `ministral-3b-latest`; nello spinner sono presenti Mistral 5 Nano e Mistral 5 Flash.
-- [ ] La chiave è mascherata, non è disponibile ad autofill e non viene mostrata di nuovo dopo salvataggio o riapertura della pagina.
-- [ ] Una rotazione dello schermo cancella la chiave non salvata dal campo e non la conserva nello stato dell'activity.
-- [ ] Lasciando il campo chiave vuoto e salvando, la credenziale precedente continua a funzionare.
-- [ ] Dopo riavvio del processo/app, la chiave salvata viene ancora utilizzata senza essere visualizzata.
-- [ ] Su un dispositivo StrongBox lo stato indica StrongBox; su uno senza StrongBox indica Android Keystore e il salvataggio funziona comunque.
-- [ ] **Rimuovi chiave salvata** elimina la credenziale; un comando live successivo richiede la configurazione invece di chiamare Mistral.
-- [ ] Una chiave errata produce un errore parlato/visivo generico e nessuna parte della chiave compare in log o messaggi.
-- [ ] Un comando live con chiave valida raggiunge il modello selezionato e produce la direttiva attesa.
-- [ ] **Aggiorna modelli dall'endpoint** usa `GET /v1/models` e mostra solo modelli con chat e function calling; il modello va salvato dopo la scelta.
-- [ ] Endpoint HTTP non loopback, URL con credenziali/query/fragment e endpoint non validi sono rifiutati.
-- [ ] La modalità demo funziona senza chiave e non effettua richieste di rete; è configurabile soltanto nella pagina Configurazione.
-- [ ] Accesso notifiche e Digital assistant app sono configurabili soltanto dalla stessa pagina.
+- [ ] La home apre due pagine distinte: **Configurazione Mistral** e **Permessi**.
+- [ ] La pagina Mistral contiene endpoint, token, modello, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo o spinner modelli.
+- [ ] L'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions` e il modello `ministral-3b-latest`.
+- [ ] Con token valido, **Testa API e token** esegue `GET /v1/models` e mostra il numero di modelli restituito.
+- [ ] Con token errato, il test mostra l'errore di autenticazione senza rivelare il token.
+- [ ] Il test può usare il token appena inserito oppure quello salvato; non invia comandi né contenuto delle notifiche.
+- [ ] La chiave è mascherata, esclusa da autofill e non viene mostrata dopo salvataggio o riapertura.
+- [ ] Una rotazione cancella il token non salvato dal campo.
+- [ ] Lasciando il campo vuoto, il salvataggio mantiene la credenziale precedente.
+- [ ] **Rimuovi chiave salvata** elimina la credenziale; il comando live successivo richiede una nuova configurazione.
+- [ ] Endpoint HTTP non loopback, URL con credenziali, query o fragment vengono rifiutati.
+- [ ] La pagina **Permessi** concede microfono, Bluetooth e notifiche runtime, apre Notification Listener Settings e richiede il ruolo assistente.
+- [ ] Su StrongBox lo stato indica StrongBox; altrimenti indica Android Keystore e il salvataggio funziona comunque.
 
 ## Protezione delle credenziali
 
-- [ ] Un screenshot o una registrazione della pagina Configurazione mostra una schermata oscurata/`FLAG_SECURE` e non la chiave.
-- [ ] La pagina non compare nei recent tasks e il campo non viene compilato da un password manager.
-- [ ] Le SharedPreferences contengono soltanto il payload cifrato, mai la chiave API in chiaro; non condividere il file durante la verifica.
-- [ ] Cloud backup e trasferimento dispositivo escludono `voya_credentials.xml` e `voya_settings.xml`; `allowBackup` risulta falso.
-- [ ] La rimozione della chiave elimina payload e alias Keystore; una nuova chiave può essere salvata dopo la rimozione.
-- [ ] Su dispositivo locked, rooted o con Keystore non disponibile, l'errore non espone dettagli crittografici o segreti.
+- [ ] Screenshot e registrazioni della pagina Mistral sono oscurati da `FLAG_SECURE` e non mostrano il token.
+- [ ] La pagina non compare nei recent tasks e un password manager non compila il campo.
+- [ ] Le SharedPreferences contengono soltanto il payload cifrato, mai il token in chiaro.
+- [ ] Cloud backup e trasferimento dispositivo escludono credenziali e impostazioni; `allowBackup` è falso.
+- [ ] La rimozione elimina payload e alias Keystore; una nuova chiave può essere salvata dopo la rimozione.
 
-## Notifiche
+## Flusso dalla notifica al Combadge
 
-- [ ] Con combadge attivo, una nuova notifica produce due beep e nessun parlato.
-- [ ] “leggi” senza wake word legge soltanto l'ultima notifica non letta.
-- [ ] Una seconda notifica sostituisce la precedente.
+- [ ] Con Combadge attivo, una nuova notifica produce due beep e nessun parlato immediato.
+- [ ] Circa 500 ms dopo l'inizio del segnale, e quindi al termine del doppio beep, si apre la finestra di 4 secondi.
+- [ ] Premendo il pulsante entro 4 secondi e dicendo “leggi la notifica”, Mistral riceve `allow_notification_read=true` e Voya legge localmente l'ultima notifica non letta.
+- [ ] La notifica letta risulta segnata come letta; una seconda richiesta di lettura non la rilegge.
+- [ ] Premendo dopo 4 secondi, il tool di lettura non è disponibile e Voya non legge la notifica.
+- [ ] Senza una notifica precedente, “leggi” non produce una lettura.
+- [ ] Una seconda pressione non riusa la finestra già consumata.
+- [ ] Una nuova notifica rinnova la finestra e sostituisce la precedente nello store.
 - [ ] Le notifiche dell'app Voya e i group summary sono ignorati.
-- [ ] Con combadge fermo non partono alert; aprendo l'app resta visibile l'ultima notifica ricevuta.
-- [ ] Una notifica messaging reale espone titolo/testo attesi oppure viene annotata come limite del mapper.
-- [ ] Durante una richiesta live, a Mistral arriva `has_pending_notification` ma non il titolo o il testo della notifica.
+- [ ] Con Combadge fermo non partono alert; aprendo l'app resta visibile l'ultima notifica ricevuta.
+- [ ] Durante una richiesta live, Mistral riceve i due flag ma non titolo o testo della notifica.
+- [ ] Una notifica messaging reale espone titolo e testo attesi oppure viene annotato un limite del mapper.
 
 ## Comandi e chiamate
 
-- [ ] “Compute chiama +39 333 123 4567” produce una richiesta di conferma.
+- [ ] “chiama +39 333 123 4567” funziona senza wake word e produce una richiesta di conferma.
+- [ ] “Compute chiama +39 333 123 4567” produce lo stesso risultato, senza duplicare il prefisso nel comando.
 - [ ] Confermando Phone si apre `ACTION_DIAL` con il numero corretto; nessuna chiamata parte da sola.
 - [ ] Annullando la conferma non si apre alcuna app.
-- [ ] Il comando Signal apre una chat `signal.me`; la chiamata viene avviata manualmente dall'utente.
+- [ ] Il comando Signal con numero E.164 apre una chat `signal.me/#p/+...`; la chiamata viene avviata manualmente in Signal.
+- [ ] Un numero locale per Signal viene rifiutato con il messaggio che richiede il prefisso internazionale.
+- [ ] Una domanda generica produce una risposta parlata tramite Mistral.
 - [ ] Numeri corti, lettere e numeri oltre 15 cifre sono rifiutati.
-- [ ] Senza wake word, un comando normale produce il prompt “Compute”.
-- [ ] Con rete assente o endpoint non raggiungibile, l'errore parlato è generico e non contiene chiave o dettagli della richiesta.
+- [ ] Con rete assente o endpoint non raggiungibile, l'errore parlato è generico e non contiene token o dettagli della richiesta.
+
+## Audio Bluetooth
+
+- [ ] Con il badge connesso, beep e TTS usano il dispositivo Bluetooth SCO/BLE, non il normale volume multimediale o cuffie cablate.
+- [ ] Il TTS usa `STREAM_VOICE_CALL` e il routing resta attivo fino a `onDone` o `onError`.
+- [ ] Il timeout di MainActivity, CombadgeService o AssistantActivity non interrompe un alert o un TTS con un altro proprietario attivo.
+- [ ] Il rilascio dell'ultimo proprietario ripristina `MODE_NORMAL`.
+- [ ] Il pulsante **Parla** della notifica persistente avvia il riconoscimento.
+- [ ] Stop dalla notifica termina servizio e ascolto e annulla la finestra di lettura.
+- [ ] Il routing non interferisce con una chiamata Phone o Signal in corso; eventuali conflitti vengono annotati.
 
 ## Digital assistant app e badge
 
-- [ ] Il pulsante in Configurazione mostra la richiesta di sistema e, dopo il consenso, il ruolo risulta attivo.
+- [ ] Il pulsante nella pagina **Permessi** mostra la richiesta di sistema e, dopo il consenso, il ruolo risulta attivo.
 - [ ] Senza ruolo concesso, un intent di attivazione non avvia il microfono.
 - [ ] `adb shell am start -n it.x8k.voya/.AssistantActivity -a android.intent.action.ASSIST` apre la sessione.
 - [ ] `adb shell am start -n it.x8k.voya/.AssistantActivity -a android.intent.action.VOICE_COMMAND` apre la sessione.
-- [ ] Con un badge HFP/BVRA, il pulsante attiva Voya entro il timeout di sistema di circa 5 secondi.
-- [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato; **Interrompi** chiama `stopVoiceRecognition` e rilascia il routing audio.
+- [ ] Con un badge HFP/BVRA, il pulsante attiva Voya entro il timeout di sistema.
+- [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato.
+- [ ] **Interrompi** chiama `stopVoiceRecognition` e rilascia il routing audio.
 - [ ] Il fallback **Usa microfono del telefono** funziona senza badge.
-- [ ] Con schermo bloccato, l'attivazione mostra l'activity e non espone notifiche senza il comando esplicito “leggi”.
-- [ ] Su iOS non si presume la sostituzione di Siri: l'eventuale integrazione SiriKit/Shortcuts è un progetto separato.
+- [ ] Con schermo bloccato, l'attivazione non espone notifiche senza il comando esplicito nella finestra consentita.
 
-## Audio e background
+## Icona e installazione
 
-- [ ] Avvio combadge dalla UI visibile riuscito su Android 17.
-- [ ] TTS e beep usano l'output Bluetooth connesso, senza disconnettere altre sorgenti audio.
-- [ ] Il pulsante **Parla** della notifica persistente avvia il riconoscimento.
-- [ ] Stop dalla notifica termina servizio e ascolto.
-- [ ] Non si richiede avvio del microfono dal receiver di boot o dal listener in background.
+- [ ] Il launcher mostra la nuova icona delta colorata senza errori di rendering.
+- [ ] Le notifiche persistenti e di conferma usano la variante bianca `ic_voya_notification`.
+- [ ] La CI del commit termina con test, `assembleDebug`, `assembleRelease`, `lintDebug` e `lintRelease` verdi.
+- [ ] L'artifact `voya-debug-apk` è presente e l'APK si installa con `adb install -r`.
 
-## Combadge reale — non eseguito
+## Combadge reale: non eseguito
 
 - [ ] Identificare modello, profili Bluetooth e verificare se il pulsante invia realmente `AT+BVRA=1`.
 - [ ] Se non usa BVRA, mappare il suo evento proprietario a `CombadgeController.onCombadgePressed()` tramite un adapter dedicato.
 - [ ] Verificare latenza, riconnessione, batteria e comportamento con schermo spento.
-- [ ] Verificare che il routing audio non interagisca con le chiamate Phone/Signal in corso.
+- [ ] Verificare i 4 secondi con il segnale reale e non soltanto con i test JVM.

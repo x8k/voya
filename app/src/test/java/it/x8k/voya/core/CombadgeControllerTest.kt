@@ -1,6 +1,7 @@
 package it.x8k.voya.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.Executor
@@ -14,44 +15,99 @@ class CombadgeControllerTest {
     private var gatewayCalls = 0
 
     @Test
-    fun buttonStartsListeningAndCommandReachesHandler() {
+    fun buttonStartsListeningAndCommandWithoutWakeWordReachesHandler() {
         val controller = controller(
             AssistantGateway { command, _ ->
-                gatewayCalls += 1
                 assertEquals("chiama 0212345678", command)
                 AssistantDirective.DialPhone("0212345678")
             },
         )
 
         controller.onCombadgePressed()
-        speechInput.transcript("Compute chiama 0212345678")
+        speechInput.transcript("chiama 0212345678")
 
         assertEquals(1, gatewayCalls)
         assertEquals(listOf<AssistantDirective>(AssistantDirective.DialPhone("0212345678")), directives)
     }
 
     @Test
-    fun unreadReadCommandBypassesGateway() {
+    fun notificationWindowAllowsMistralToRead() {
         store.save(notification)
+        var receivedContext: AssistantContext? = null
+        val window = NotificationInteractionWindow(now = { 1_000L })
+        window.open()
         val controller = controller(
-            AssistantGateway { _, _ ->
-                throw AssertionError("Gateway must not be called")
+            AssistantGateway { _, context ->
+                receivedContext = context
+                AssistantDirective.ReadLatestNotification
+            },
+            window,
+        )
+
+        controller.onCombadgePressed()
+        speechInput.transcript("leggi la notifica")
+
+        assertTrue(receivedContext?.allowNotificationRead == true)
+        assertEquals(listOf<AssistantDirective>(AssistantDirective.ReadLatestNotification), directives)
+    }
+
+    @Test
+    fun readOutsideWindowReachesMistralButDirectiveIsBlocked() {
+        store.save(notification)
+        var receivedContext: AssistantContext? = null
+        val controller = controller(
+            AssistantGateway { _, context ->
+                receivedContext = context
+                AssistantDirective.ReadLatestNotification
             },
         )
 
         controller.onTranscript("leggi")
 
-        assertEquals(listOf<AssistantDirective>(AssistantDirective.ReadLatestNotification), directives)
-        assertEquals(0, gatewayCalls)
+        assertEquals(1, gatewayCalls)
+        assertFalse(receivedContext?.allowNotificationRead == true)
+        assertEquals(
+            listOf<AssistantDirective>(
+                AssistantDirective.Speak(
+                    "Per leggere la notifica, premi il pulsante entro 4 secondi dal segnale.",
+                ),
+            ),
+            directives,
+        )
     }
 
     @Test
-    fun missingWakeWordProducesSpokenPrompt() {
+    fun expiredWindowDoesNotAllowRead() {
+        store.save(notification)
+        var now = 1_000L
+        val window = NotificationInteractionWindow(now = { now })
+        window.open()
+        now += 4_001L
+        var receivedContext: AssistantContext? = null
+        val controller = controller(
+            AssistantGateway { _, context ->
+                receivedContext = context
+                AssistantDirective.ReadLatestNotification
+            },
+            window,
+        )
+
+        controller.onCombadgePressed()
+        speechInput.transcript("leggi")
+
+        assertFalse(receivedContext?.allowNotificationRead == true)
+        assertEquals(1, gatewayCalls)
+        assertTrue(directives.single() is AssistantDirective.Speak)
+    }
+
+    @Test
+    fun blankCommandProducesSpokenPrompt() {
         val controller = controller(AssistantGateway { _, _ -> AssistantDirective.Speak("unused") })
 
-        controller.onTranscript("chiama 0212345678")
+        controller.onTranscript("   ")
 
-        assertTrue(spoken.single().contains("Compute"))
+        assertEquals(listOf("Dimmi il comando."), spoken)
+        assertEquals(0, gatewayCalls)
         assertTrue(directives.isEmpty())
     }
 
@@ -61,7 +117,7 @@ class CombadgeControllerTest {
             AssistantGateway { _, _ -> throw AssistantException("private details") },
         )
 
-        controller.onTranscript("Compute chiama 0212345678")
+        controller.onTranscript("chiama 0212345678")
 
         assertEquals(listOf("Il servizio Mistral non è raggiungibile."), spoken)
     }
@@ -79,18 +135,25 @@ class CombadgeControllerTest {
         assertEquals(listOf("Configura la chiave in Configurazione."), spoken)
     }
 
-    private fun controller(gateway: AssistantGateway): CombadgeController = CombadgeController(
-        speechInput = speechInput,
-        gatewayProvider = AssistantGatewayProvider {
-            gatewayCalls += 0
-            gateway
-        },
-        directiveHandler = DirectiveHandler { directives.add(it) },
-        speechOutput = SpeechOutput { spoken.add(it) },
-        store = store,
-        ioExecutor = directExecutor,
-        callbackExecutor = directExecutor,
-    )
+    private fun controller(
+        gateway: AssistantGateway,
+        window: NotificationInteractionWindow = NotificationInteractionWindow(),
+    ): CombadgeController {
+        val countingGateway = AssistantGateway { command, context ->
+            gatewayCalls += 1
+            gateway.interpret(command, context)
+        }
+        return CombadgeController(
+            speechInput = speechInput,
+            gatewayProvider = AssistantGatewayProvider { countingGateway },
+            directiveHandler = DirectiveHandler { directives.add(it) },
+            speechOutput = SpeechOutput { spoken.add(it) },
+            store = store,
+            notificationWindow = window,
+            ioExecutor = directExecutor,
+            callbackExecutor = directExecutor,
+        )
+    }
 
     private class FakeSpeechInput : SpeechInput {
         private var onTranscript: ((String) -> Unit)? = null

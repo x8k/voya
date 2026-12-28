@@ -4,7 +4,7 @@ class ReadLatestNotificationUseCase(
     private val store: PendingNotificationStore,
 ) {
     fun execute(): IncomingNotification? {
-        val latest = store.latest() ?: return null
+        val latest = store.latest()?.takeIf { !it.read } ?: return null
         store.markRead(latest.notification.id)
         return latest.notification
     }

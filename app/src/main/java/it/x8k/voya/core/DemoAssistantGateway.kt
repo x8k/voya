@@ -4,10 +4,10 @@ class DemoAssistantGateway : AssistantGateway {
     override fun interpret(command: String, context: AssistantContext): AssistantDirective {
         val normalized = TextNormalizer.normalize(command)
         if (normalized.contains("leggi")) {
-            return if (context.hasPendingNotification) {
+            return if (context.hasPendingNotification && context.allowNotificationRead) {
                 AssistantDirective.ReadLatestNotification
             } else {
-                AssistantDirective.Speak("Non c'è una nuova notifica da leggere.")
+                AssistantDirective.Speak("Non c'è una notifica leggibile in questa sessione.")
             }
         }
         val callRequested = normalized.contains("chiama") || normalized.contains("telefona")
@@ -19,7 +19,11 @@ class DemoAssistantGateway : AssistantGateway {
         val phoneNumber = PhoneNumber.parse(candidate)
             ?: return AssistantDirective.Speak("Il numero di telefono non è valido.")
         return if (normalized.contains("signal")) {
-            AssistantDirective.OpenSignalChat(phoneNumber.value)
+            if (phoneNumber.value.startsWith("+")) {
+                AssistantDirective.OpenSignalChat(phoneNumber.value)
+            } else {
+                AssistantDirective.Speak(SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE)
+            }
         } else {
             AssistantDirective.DialPhone(phoneNumber.value)
         }

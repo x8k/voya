@@ -1,52 +1,73 @@
 # Architettura Voya
 
-## Flusso
+## Flussi principali
 
 ```text
 NotificationListenerService / notifica demo
-  -> NotificationCenter
+  -> NotificationCenter: sanificazione e filtro package proprio
   -> PendingNotificationStore + NotificationEventDispatcher
-  -> CombadgeService -> doppio beep, senza TTS
+  -> CombadgeService
+       -> ToneAlertPlayer: doppio beep su STREAM_VOICE_CALL
+       -> NotificationInteractionWindow: apertura dopo 500 ms, durata 4.000 ms
 
-Pulsante simulato / input di test / Digital assistant app
-  -> MainActivity oppure AssistantActivity
-  -> HeadsetVoiceSession (HFP BVRA, SCO/BLE) se richiesta
-  -> CombadgeController
-  -> VoiceCommandPolicy
+Pulsante Combadge / input di test / Digital assistant app
+  -> MainActivity, CombadgeService oppure AssistantActivity
+  -> BluetoothAudioRouter e, per HFP/BVRA, HeadsetVoiceSession
+  -> CombadgeController: consuma la finestra al massimo una volta
+  -> VoiceCommandPolicy: Compute opzionale, nessun bypass locale per “leggi”
   -> MistralAssistantGatewayProvider
-       -> MistralSettingsStore: endpoint, modello, demo
+       -> MistralSettingsStore: endpoint e modello
        -> CredentialStore: chiave decifrata solo on demand
   -> MistralAssistantGateway -> HTTPS -> Mistral Chat Completions
-  -> MistralResponseParser -> AssistantDirective validata
+  -> MistralResponseParser: valida tool e argomenti rispetto al contesto
+  -> CombadgeController: blocca una lettura non consentita
   -> AppDirectiveHandler
-  -> TTS oppure notifica di conferma chiamata
+       -> TTS locale oppure notifica di conferma Phone/Signal
 
 ConfigurationActivity
   -> MistralSettingsStore + AndroidKeystoreCredentialStore
-  -> MistralModelService -> GET /v1/models -> spinner filtrato
+  -> MistralModelService.testCredential() -> GET /v1/models
+
+PermissionsActivity
+  -> permessi runtime, Notification Listener Settings e AssistantRoleManager
 ```
 
-Non esistono moduli backend, server loopback o comunicazioni app-server. `MainActivity` contiene soltanto azioni operative e il riepilogo; `ConfigurationActivity` è l'unico punto di configurazione.
+Non esistono moduli backend o server locali. `MainActivity` contiene azioni operative e riepilogo; configurazione Mistral e permessi sono in due activity separate.
+
+## Finestra di interazione con la notifica
+
+`NotificationInteractionWindow` conserva soltanto una scadenza, non il contenuto della notifica. `open()` rinnova la scadenza a 4 secondi. `consume()` la azzera e restituisce true soltanto se la pressione arriva entro il limite. `clear()` annulla la finestra quando il servizio termina.
+
+Il controller trasforma il consumo in `AssistantContext.allowNotificationRead` per una sola trascrizione. La richiesta Mistral contiene:
+
+```json
+{
+  "command": "leggi la notifica",
+  "has_pending_notification": true,
+  "allow_notification_read": true,
+  "locale": "it-IT"
+}
+```
+
+Il tool di lettura viene dichiarato soltanto quando entrambi i flag sono true. Il parser e il controller rifiutano comunque una direttiva di lettura fuori finestra. `ReadLatestNotificationUseCase` accetta soltanto una notifica ancora non letta e la segna come letta dopo il recupero.
+
+## Audio Bluetooth condiviso
+
+`BluetoothAudioRouter` usa un insieme di proprietari. Il primo proprietario imposta `MODE_IN_COMMUNICATION` e seleziona, quando disponibile, un dispositivo `TYPE_BLUETOOTH_SCO` o `TYPE_BLE_HEADSET`. Su versioni precedenti usa il routing SCO legacy. L'ultimo rilascio ripristina `MODE_NORMAL`.
+
+Proprietari separati evitano che il timeout di una activity interrompa il TTS del servizio o viceversa. `AndroidSpeechOutput` acquisisce il routing per ogni utterance e lo rilascia su `onDone` o `onError`. `ToneAlertPlayer` lo mantiene per tutto il doppio segnale. `HeadsetVoiceSession` lo mantiene per la sessione BVRA.
+
+TTS usa `TextToSpeech.Engine.KEY_PARAM_STREAM` con `AudioManager.STREAM_VOICE_CALL`; anche il `ToneGenerator` usa lo stesso stream. La selezione effettiva del device e la qualità audio richiedono una prova hardware.
 
 ## Credenziali
 
-`CredentialStore` isola il dominio dall'implementazione Android. `AndroidKeystoreCredentialStore` genera una chiave AES-256 in Android Keystore, richiede StrongBox quando disponibile e cifra la chiave API con AES-GCM, IV casuale e AAD. Il payload versionato contiene soltanto IV e cifrato; la chiave API in chiaro non viene salvata nelle preferenze.
+`CredentialStore` isola il dominio dall'implementazione Android. `AndroidKeystoreCredentialStore` genera una chiave AES-256 in Android Keystore, richiede StrongBox quando disponibile e cifra il token con AES-GCM, IV casuale e AAD. Il payload versionato contiene soltanto IV e cifrato.
 
-`ConfigurationActivity` non popola il campo con il segreto esistente. Il provider lo legge e decifra soltanto quando deve creare un gateway Mistral. Backup, device transfer, autofill e screenshot della pagina sono disabilitati. Su dispositivo rooted o compromesso resta il limite intrinseco di un'app che deve usare direttamente una chiave API.
+`ConfigurationActivity` non popola il campo con il segreto esistente. Backup, device transfer, autofill e screenshot sono disabilitati. Su dispositivo rooted o compromesso resta il limite intrinseco di un'app che usa direttamente una chiave API.
 
-## Confini e SOLID
+## Direttive e confini di esecuzione
 
-| Principio | Applicazione |
-|---|---|
-| Single Responsibility | `NotificationCenter` riceve e sanifica; lo store conserva; il formatter prepara il parlato; il controller coordina il colloquio; client HTTP, parser, catalogo e credential store hanno responsabilità separate. |
-| Open/Closed | Nuovi canali chiamati o sorgenti vocali si aggiungono tramite direttivo e adapter senza modificare il dominio. |
-| Liskov Substitution | Ogni `AssistantGateway`, `SpeechInput`, `SpeechOutput`, settings store e credential store può essere sostituito da un fake rispettando lo stesso contratto. |
-| Interface Segregation | Lettura notifica, sintesi vocale, input vocale, alert, impostazioni e credenziali hanno porte separate. |
-| Dependency Inversion | Il dominio `core` non importa Android; activity, Keystore, SharedPreferences e HTTP sono adapter nella composizione dell'applicazione. |
-
-## Direttive
-
-Mistral restituisce una risposta Chat Completions. Il parser accetta soltanto gli strumenti dichiarati e l'app valida di nuovo tipo e numero prima dell'esecuzione:
+Mistral restituisce una risposta Chat Completions. Sono ammesse soltanto queste direttive interne:
 
 ```json
 {"type":"read_latest_notification"}
@@ -55,30 +76,12 @@ Mistral restituisce una risposta Chat Completions. Il parser accetta soltanto gl
 {"type":"speak","text":"Testo da pronunciare"}
 ```
 
-Questi JSON sono la rappresentazione interna delle direttive, non un servizio HTTP esposto. Mistral non riceve permessi Android e non esegue tool direttamente. Phone e Signal richiedono sempre conferma.
+Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida tipo, contesto e numero prima dell'esecuzione. Phone usa `ACTION_DIAL` dopo conferma. Signal apre un link `signal.me` con numero E.164 dopo conferma; il `+` resta non codificato, come richiesto dal parser Signal. La chiamata viene avviata dall'utente in Signal.
 
-## Catalogo modelli
+## Test ed evidenze
 
-Il predefinito è `ministral-3b-latest`, scelto perché la documentazione Mistral indica function calling e il prezzo più basso tra le opzioni proposte. Il catalogo iniziale include anche `mistral-5-nano` e `mistral-5-flash`. L'aggiornamento opzionale legge `/v1/models`, supporta sia una radice array sia l'inviluppo `data` e filtra per `completion_chat=true` e `function_calling=true`.
-
-## Workstream XP
-
-Il launcher di subagent non è disponibile nella sessione, quindi il lavoro è stato eseguito in incrementi coordinati, senza simulare agent paralleli:
-
-1. **Domain first**: policy, store, value object e controller con fake.
-2. **Android adapter**: listener, servizio, audio, UI e conferme.
-3. **Direct Mistral**: richiesta, response parser, catalogo modelli e contratto HTTP loopback nei test JVM.
-4. **Secure configuration**: activity unica, settings store e credenziali Keystore/StrongBox.
-5. **Delivery**: rimozione backend, documentazione, checklist device e CI Android singola.
-
-Definition of Done di ogni incremento: test nuovi verdi, test precedenti verdi, `assembleDebug`, `lintDebug`, diff senza segreti e commit separato.
-
-## Test
-
-- Unit test puri per wake word, “leggi”, sanitizzazione, store, formattazione, numeri, Signal link e demo.
-- Test del controller con executor diretti e fake per input, gateway, handler e output.
-- Test HTTP JVM con `HttpServer` su `127.0.0.1` e porta effimera: richiesta Chat Completions, header Bearer, function calling, errori e `GET /v1/models`.
-- Test del catalogo per filtri e formati della risposta; test del payload cifrato per formato e tampering.
-- Test del provider con settings e credential store fake, inclusa la modalità demo senza lettura del segreto.
-- Build APK e lint Android obbligatori; nessun job Python o backend.
-- Keystore, StrongBox, backup, microfono, Bluetooth, notification access e Signal richiedono prove device separati perché non sono simulabili completamente sulla JVM.
+- Test JVM per finestra temporale, policy, controller, store, formattazione, numeri e direttive demo.
+- Test HTTP con `HttpServer` su loopback per Bearer token, function calling, errori, parse della risposta e `GET /v1/models`.
+- Test che verificano la presenza del tool di lettura solo nel contesto autorizzato e il suo rifiuto fuori finestra.
+- Build APK, lint e test Android demandati alla CI. Un test scritto non è prova che il run sia stato completato.
+- Keystore, StrongBox, microfono, Bluetooth, notification access, TTS e Signal richiedono prove su device. Il badge reale richiede una verifica separata del protocollo HFP/BVRA o proprietario.

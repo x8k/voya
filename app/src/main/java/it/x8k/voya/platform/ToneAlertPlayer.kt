@@ -6,18 +6,39 @@ import android.os.Handler
 import android.os.Looper
 import it.x8k.voya.core.AlertPlayer
 
-class ToneAlertPlayer : AlertPlayer {
+class ToneAlertPlayer(
+    private val audioRouter: BluetoothAudioRouter,
+) : AlertPlayer {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val owner = "alert-${System.identityHashCode(this)}"
     private var generator: ToneGenerator? = null
+    private var generation = 0
 
     override fun playNotificationAlert() {
         mainHandler.post {
-            val current = generator ?: ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
-                .also { generator = it }
+            generation += 1
+            val currentGeneration = generation
+            audioRouter.acquire(owner)
+            val current = try {
+                generator ?: ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
+                    .also { generator = it }
+            } catch (_: RuntimeException) {
+                audioRouter.release(owner)
+                return@post
+            }
             current.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
             mainHandler.postDelayed({
-                current.startTone(ToneGenerator.TONE_PROP_ACK, 220)
+                if (generation == currentGeneration) {
+                    current.startTone(ToneGenerator.TONE_PROP_ACK, 220)
+                }
             }, 260)
+            mainHandler.postDelayed({
+                if (generation == currentGeneration) {
+                    generator?.release()
+                    generator = null
+                    audioRouter.release(owner)
+                }
+            }, 900)
         }
     }
 }

@@ -49,5 +49,6 @@ class MistralModelServiceTest {
         assertEquals("GET", method)
         assertEquals("Bearer test-secret", authorization)
         assertEquals(listOf("chat-model"), models.map { it.id })
+        assertEquals(1, service.testCredential())
     }
 }

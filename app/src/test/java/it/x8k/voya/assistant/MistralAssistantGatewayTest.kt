@@ -6,6 +6,7 @@ import it.x8k.voya.core.AssistantContext
 import it.x8k.voya.core.AssistantDirective
 import it.x8k.voya.core.AssistantException
 import it.x8k.voya.core.MistralSettings
+import it.x8k.voya.core.SignalLinkBuilder
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -60,13 +61,39 @@ class MistralAssistantGatewayTest {
         assertEquals(MistralSettings.DEFAULT_MODEL_ID, json.getString("model"))
         assertEquals(512, json.getInt("max_tokens"))
         assertEquals(false, json.getBoolean("parallel_tool_calls"))
-        assertEquals(3, json.getJSONArray("tools").length())
+        assertEquals(2, json.getJSONArray("tools").length())
         val userContent = json.getJSONArray("messages").getJSONObject(1).getString("content")
         val context = JSONObject(userContent)
         assertEquals("chiama", context.getString("command"))
         assertEquals(true, context.getBoolean("has_pending_notification"))
+        assertEquals(false, context.getBoolean("allow_notification_read"))
         assertEquals("it-IT", context.getString("locale"))
         assertFalse(userContent.contains("notification_text"))
+    }
+
+    @Test
+    fun readToolIsOfferedOnlyInsideNotificationWindow() {
+        val allowed = JSONObject(
+            buildMistralRequest(
+                "leggi",
+                AssistantContext(hasPendingNotification = true, allowNotificationRead = true),
+                MistralSettings.DEFAULT_MODEL_ID,
+            ),
+        )
+        val denied = JSONObject(
+            buildMistralRequest(
+                "leggi",
+                AssistantContext(hasPendingNotification = true),
+                MistralSettings.DEFAULT_MODEL_ID,
+            ),
+        )
+
+        assertEquals(3, allowed.getJSONArray("tools").length())
+        assertEquals(2, denied.getJSONArray("tools").length())
+        val allowedContext = JSONObject(
+            allowed.getJSONArray("messages").getJSONObject(1).getString("content"),
+        )
+        assertEquals(true, allowedContext.getBoolean("allow_notification_read"))
     }
 
     @Test
@@ -80,7 +107,10 @@ class MistralAssistantGatewayTest {
         )
         assertEquals(
             AssistantDirective.ReadLatestNotification,
-            parseMistralResponse(mistralResponse(readMessage).toString()),
+            parseMistralResponse(
+                mistralResponse(readMessage).toString(),
+                AssistantContext(hasPendingNotification = true, allowNotificationRead = true),
+            ),
         )
         assertEquals(
             AssistantDirective.Speak("Fatto"),
@@ -89,7 +119,20 @@ class MistralAssistantGatewayTest {
     }
 
     @Test
-    fun rejectsInvalidDirectivesAndNumbers() {
+    fun rejectsReadOutsideWindowAndInvalidDirectives() {
+        val readFunction = JSONObject()
+            .put("name", "read_latest_notification")
+            .put("arguments", "{}")
+        val readMessage = JSONObject().put(
+            "tool_calls",
+            JSONArray().put(JSONObject().put("function", readFunction)),
+        )
+        assertThrows(AssistantException::class.java) {
+            parseMistralResponse(
+                mistralResponse(readMessage).toString(),
+                AssistantContext(hasPendingNotification = true),
+            )
+        }
         val invalidNumber = JSONObject()
             .put("name", "dial_phone")
             .put("arguments", JSONObject().put("number", "123").toString())
@@ -103,6 +146,23 @@ class MistralAssistantGatewayTest {
         assertThrows(AssistantException::class.java) {
             parseMistralResponse("""{"choices":[]}""")
         }
+    }
+
+    @Test
+    fun rejectsLocalSignalNumber() {
+        val function = JSONObject()
+            .put("name", "open_signal_chat")
+            .put("arguments", JSONObject().put("number", "02 1234 5678").toString())
+        val message = JSONObject().put(
+            "tool_calls",
+            JSONArray().put(JSONObject().put("function", function)),
+        )
+
+        val error = assertThrows(AssistantException::class.java) {
+            parseMistralResponse(mistralResponse(message).toString())
+        }
+
+        assertEquals(SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE, error.userMessage)
     }
 
     @Test

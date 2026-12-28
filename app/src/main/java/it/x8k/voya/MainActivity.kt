@@ -32,6 +32,11 @@ class MainActivity : Activity() {
     private lateinit var commandInput: EditText
     private lateinit var notificationListener: (IncomingNotification) -> Unit
     private var pendingPermissionAction: (() -> Unit)? = null
+    private val audioTimeout = Runnable {
+        if (::container.isInitialized) {
+            container.bluetoothAudioRouter.release(AUDIO_OWNER)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +50,7 @@ class MainActivity : Activity() {
             directiveHandler = container.directiveHandler,
             speechOutput = container.speechOutput,
             store = container.store,
+            notificationWindow = container.notificationWindow,
             ioExecutor = ioExecutor,
             callbackExecutor = mainExecutor,
         )
@@ -66,6 +72,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         container.dispatcher.removeListener(notificationListener)
+        if (::combadgeButton.isInitialized) {
+            combadgeButton.removeCallbacks(audioTimeout)
+        }
+        container.bluetoothAudioRouter.release(AUDIO_OWNER)
         controller.stop()
         speechInput.close()
         ioExecutor.shutdownNow()
@@ -110,6 +120,9 @@ class MainActivity : Activity() {
         layout.addView(actionButton(R.string.open_configuration) {
             startActivity(Intent(this, ConfigurationActivity::class.java))
         })
+        layout.addView(actionButton(R.string.open_permissions) {
+            startActivity(Intent(this, PermissionsActivity::class.java))
+        })
         configurationStatusText = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER
@@ -149,13 +162,13 @@ class MainActivity : Activity() {
                             .setAction(CombadgeService.ACTION_LISTEN),
                     )
                 } else {
+                    combadgeButton.removeCallbacks(audioTimeout)
+                    container.bluetoothAudioRouter.acquire(AUDIO_OWNER)
                     controller.onCombadgePressed()
+                    combadgeButton.postDelayed(audioTimeout, SESSION_TIMEOUT_MS)
                 }
                 statusText.text = getString(R.string.listening_started)
             }
-        })
-        layout.addView(actionButton(R.string.read_latest_test) {
-            controller.onTranscript(if (container.store.hasUnread()) "leggi" else "Compute leggi")
         })
         latestText = TextView(this).apply {
             text = getString(R.string.no_notifications)
@@ -204,9 +217,7 @@ class MainActivity : Activity() {
 
     private fun updateConfigurationStatus() {
         val settings = container.settingsStore.load()
-        val mode = getString(
-            if (settings.demoMode) R.string.config_demo_enabled else R.string.config_mistral_enabled,
-        )
+        val mode = getString(R.string.config_mistral_enabled)
         val credential = getString(
             if (container.credentialStore.hasCredential()) {
                 R.string.config_key_saved_short
@@ -234,6 +245,9 @@ class MainActivity : Activity() {
 
     private fun requiredPermissions(): Array<String> = buildList {
         add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -243,5 +257,7 @@ class MainActivity : Activity() {
 
     private companion object {
         const val PERMISSIONS_REQUEST = 42
+        const val AUDIO_OWNER = "main-activity"
+        const val SESSION_TIMEOUT_MS = 60_000L
     }
 }

@@ -1,30 +1,22 @@
 package it.x8k.voya
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
 import it.x8k.voya.assistant.MistralEndpoint
-import it.x8k.voya.assistant.MistralModelCatalog
-import it.x8k.voya.assistant.MistralModelOption
 import it.x8k.voya.assistant.MistralModelService
 import it.x8k.voya.core.AssistantException
 import it.x8k.voya.core.CredentialProtection
 import it.x8k.voya.core.CredentialStoreException
 import it.x8k.voya.core.MistralSettings
-import it.x8k.voya.platform.AssistantRoleManager
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -32,16 +24,12 @@ class ConfigurationActivity : Activity() {
     private lateinit var container: AppContainer
     private lateinit var apiKeyInput: EditText
     private lateinit var endpointInput: EditText
-    private lateinit var modelSpinner: Spinner
-    private lateinit var demoSwitch: Switch
+    private lateinit var modelInput: EditText
     private lateinit var keyStatusText: TextView
     private lateinit var statusText: TextView
     private lateinit var saveButton: Button
-    private lateinit var refreshButton: Button
+    private lateinit var testButton: Button
     private lateinit var removeKeyButton: Button
-    private lateinit var assistantRoleButton: Button
-    private var displayedModels = MistralModelCatalog.defaults
-    private var selectedModelId = MistralSettings.DEFAULT_MODEL_ID
     private var busy = false
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
@@ -50,7 +38,6 @@ class ConfigurationActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         container = (application as VoyaApplication).container
         val settings = container.settingsStore.load()
-        selectedModelId = settings.modelId
         buildContent(settings)
         updateCredentialStatus()
     }
@@ -58,13 +45,6 @@ class ConfigurationActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateCredentialStatus()
-        assistantRoleButton.text = getString(
-            if (AssistantRoleManager.isHeld(this)) {
-                R.string.assistant_role_held
-            } else {
-                R.string.assistant_role_action
-            },
-        )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -98,13 +78,6 @@ class ConfigurationActivity : Activity() {
             textSize = 16f
             setPadding(0, dp(16), 0, dp(16))
         })
-        layout.addView(actionButton(R.string.notifications_permission) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
-        assistantRoleButton = actionButton(R.string.assistant_role_action) {
-            requestAssistantRole()
-        }
-        layout.addView(assistantRoleButton)
         layout.addView(label(R.string.config_api_key))
         keyStatusText = TextView(this).apply {
             textSize = 14f
@@ -129,24 +102,13 @@ class ConfigurationActivity : Activity() {
         }
         layout.addView(endpointInput)
         layout.addView(label(R.string.config_model))
-        modelSpinner = Spinner(this).apply {
-            prompt = getString(R.string.config_model)
+        modelInput = EditText(this).apply {
+            hint = getString(R.string.config_model_hint)
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setText(settings.modelId)
         }
-        layout.addView(modelSpinner)
-        val initialModels = if (displayedModels.any { it.id == selectedModelId }) {
-            displayedModels
-        } else {
-            displayedModels + MistralModelOption(selectedModelId, selectedModelId)
-        }
-        showModels(initialModels, selectedModelId)
-        refreshButton = actionButton(R.string.config_refresh_models) { refreshModels() }
-        layout.addView(refreshButton)
-        demoSwitch = Switch(this).apply {
-            text = getString(R.string.demo_mode)
-            isChecked = settings.demoMode
-            setPadding(0, dp(16), 0, dp(16))
-        }
-        layout.addView(demoSwitch)
+        layout.addView(modelInput)
         layout.addView(TextView(this).apply {
             text = getString(R.string.config_security_description)
             textSize = 14f
@@ -160,6 +122,8 @@ class ConfigurationActivity : Activity() {
         layout.addView(statusText)
         saveButton = actionButton(R.string.config_save) { saveConfiguration() }
         layout.addView(saveButton)
+        testButton = actionButton(R.string.config_test_api) { testApi() }
+        layout.addView(testButton)
         removeKeyButton = actionButton(R.string.config_remove_key) { removeCredential() }
         layout.addView(removeKeyButton)
         setContentView(ScrollView(this).apply {
@@ -168,28 +132,15 @@ class ConfigurationActivity : Activity() {
         })
     }
 
-    private fun requestAssistantRole() {
-        if (AssistantRoleManager.isHeld(this)) {
-            statusText.text = getString(R.string.assistant_role_held)
-            return
-        }
-        if (!AssistantRoleManager.isAvailable(this)) {
-            statusText.text = getString(R.string.assistant_role_unavailable)
-        }
-        AssistantRoleManager.request(this)
-    }
-
     private fun saveConfiguration() {
-        val endpoint = try {
-            MistralEndpoint.validate(endpointInput.text.toString())
-        } catch (error: AssistantException) {
-            showError(error)
+        val endpoint = validatedEndpoint() ?: return
+        val model = modelInput.text.toString().trim()
+        if (model.isEmpty() || model.length > 200) {
+            statusText.text = getString(R.string.config_model_invalid)
             return
         }
-        val modelId = selectedModel()
         val newCredential = apiKeyInput.text.toString().trim()
-        val demoMode = demoSwitch.isChecked
-        if (!demoMode && newCredential.isEmpty() && !container.credentialStore.hasCredential()) {
+        if (newCredential.isEmpty() && !container.credentialStore.hasCredential()) {
             statusText.text = getString(R.string.config_key_required)
             return
         }
@@ -199,10 +150,9 @@ class ConfigurationActivity : Activity() {
                 if (newCredential.isNotEmpty()) {
                     container.credentialStore.writeCredential(newCredential)
                 }
-                container.settingsStore.save(MistralSettings(endpoint, modelId, demoMode))
+                container.settingsStore.save(MistralSettings(endpoint, model))
                 onUi {
                     apiKeyInput.text.clear()
-                    selectedModelId = modelId
                     updateCredentialStatus()
                     statusText.text = getString(R.string.config_saved)
                     setBusy(false)
@@ -213,16 +163,11 @@ class ConfigurationActivity : Activity() {
         }
     }
 
-    private fun refreshModels() {
-        val endpoint = try {
-            MistralEndpoint.validate(endpointInput.text.toString())
-        } catch (error: AssistantException) {
-            showError(error)
-            return
-        }
+    private fun testApi() {
+        val endpoint = validatedEndpoint() ?: return
         val enteredCredential = apiKeyInput.text.toString().trim()
-        val selection = selectedModel()
         setBusy(true)
+        statusText.text = getString(R.string.config_api_test_running)
         ioExecutor.execute {
             try {
                 val apiKey = enteredCredential.ifEmpty {
@@ -234,10 +179,9 @@ class ConfigurationActivity : Activity() {
                         getString(R.string.config_key_required),
                     )
                 }
-                val models = MistralModelService(endpoint, apiKey).list()
+                val modelCount = MistralModelService(endpoint, apiKey).testCredential()
                 onUi {
-                    showModels(models, selection)
-                    statusText.text = getString(R.string.config_models_updated)
+                    statusText.text = getString(R.string.config_api_test_ok, modelCount)
                     setBusy(false)
                 }
             } catch (error: Exception) {
@@ -263,31 +207,12 @@ class ConfigurationActivity : Activity() {
         }
     }
 
-    private fun showModels(models: List<MistralModelOption>, selection: String) {
-        displayedModels = models
-        selectedModelId = if (models.any { it.id == selection }) {
-            selection
-        } else {
-            models.firstOrNull()?.id ?: selection
-        }
-        val labels = displayedModels.map { option ->
-            if (option.label == option.id) option.id else "${option.label}\n${option.id}"
-        }
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            labels,
-        )
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        modelSpinner.adapter = adapter
-        val selectedIndex = displayedModels.indexOfFirst { it.id == selectedModelId }
-        if (selectedIndex >= 0) {
-            modelSpinner.setSelection(selectedIndex)
-        }
+    private fun validatedEndpoint(): String? = try {
+        MistralEndpoint.validate(endpointInput.text.toString())
+    } catch (error: AssistantException) {
+        showError(error)
+        null
     }
-
-    private fun selectedModel(): String =
-        displayedModels.getOrNull(modelSpinner.selectedItemPosition)?.id ?: selectedModelId
 
     private fun updateCredentialStatus() {
         keyStatusText.text = when (container.credentialStore.protection()) {
@@ -301,10 +226,9 @@ class ConfigurationActivity : Activity() {
         busy = value
         apiKeyInput.isEnabled = !value
         endpointInput.isEnabled = !value
-        modelSpinner.isEnabled = !value
-        demoSwitch.isEnabled = !value
+        modelInput.isEnabled = !value
         saveButton.isEnabled = !value
-        refreshButton.isEnabled = !value
+        testButton.isEnabled = !value
         removeKeyButton.isEnabled = !value
     }
 
