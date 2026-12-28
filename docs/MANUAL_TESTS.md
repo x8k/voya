@@ -11,7 +11,8 @@ Le prove seguenti richiedono un dispositivo o emulatore. Non risultano eseguite 
 
 ## Configurazione Mistral e permessi
 
-- [ ] La home apre due pagine distinte: **Configurazione Mistral** e **Permessi**.
+- [ ] La home apre tre pagine distinte: **Configurazione Mistral**, **Permessi** e **Informazioni app**.
+- [ ] **Informazioni app** mostra Voya, versione `0.1.0`, build `1`, tipo `debug` e file `voya_v0.1.0-1-debug.apk` sulla build debug corrente.
 - [ ] La pagina Mistral contiene endpoint, token, modello, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo o spinner modelli.
 - [ ] L'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions` e il modello `ministral-3b-latest`.
 - [ ] Con token valido, **Testa API e token** esegue `GET /v1/models` e mostra il numero di modelli restituito.
@@ -87,7 +88,8 @@ Le prove seguenti richiedono un dispositivo o emulatore. Non risultano eseguite 
 - [ ] Il launcher mostra la nuova icona delta colorata senza errori di rendering.
 - [ ] Le notifiche persistenti e di conferma usano la variante bianca `ic_voya_notification`.
 - [ ] La CI del commit termina con test, `assembleDebug`, `assembleRelease`, `lintDebug` e `lintRelease` verdi.
-- [ ] L'artifact `voya-debug-apk` è presente e l'APK si installa con `adb install -r`.
+- [ ] L'artifact `voya-debug-apk` contiene `voya_v0.1.0-1-debug.apk` e l'APK si installa con `adb install -r`.
+- [ ] La build release produce `voya_v0.1.0-1-release.apk`; dopo un cambio di versione o build, nome del file e pagina **Informazioni app** restano allineati.
 
 ## Combadge reale: non eseguito
 

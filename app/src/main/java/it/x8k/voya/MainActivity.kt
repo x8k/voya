@@ -123,6 +123,9 @@ class MainActivity : Activity() {
         layout.addView(actionButton(R.string.open_permissions) {
             startActivity(Intent(this, PermissionsActivity::class.java))
         })
+        layout.addView(actionButton(R.string.open_app_info) {
+            startActivity(Intent(this, AppInfoActivity::class.java))
+        })
         configurationStatusText = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER

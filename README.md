@@ -16,10 +16,11 @@ App Android per un assistente vocale in stile Combadge. Mistral interpreta il co
 
 ## Configurazione minima
 
-La home apre due pagine separate:
+La home apre tre pagine separate:
 
 1. **Configurazione Mistral**: endpoint API, token e modello. Il pulsante **Testa API e token** esegue `GET /v1/models` con Bearer token e mostra l'esito senza inviare comandi o notifiche. Sono disponibili salvataggio e rimozione della chiave.
 2. **Permessi**: permessi runtime per microfono, Bluetooth e notifiche, accesso al `NotificationListenerService` e ruolo **Digital assistant app**.
+3. **Informazioni app**: nome dell'applicazione, `versionName`, `versionCode`, tipo di build e filename APK previsto dalla build.
 
 Endpoint predefinito: `https://api.mistral.ai/v1/chat/completions`. Modello predefinito: `ministral-3b-latest`. Un endpoint personalizzato riceve il token e i comandi dell'utente: va configurato solo se è fidato. La modalità demo non fa più parte del percorso dell'app.
 
@@ -57,10 +58,12 @@ Requisiti: JDK 17, Android SDK Platform 37 e Build Tools 36.
 
 ```bash
 ./gradlew --no-daemon test assembleDebug assembleRelease lintDebug lintRelease
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 ```
 
-La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug come artifact `voya-debug-apk`, conservato per 30 giorni.
+Il file APK segue il formato `voya_v<versionName>-<versionCode>-<buildType>.apk`. Con la configurazione attuale il debug è `voya_v0.1.0-1-debug.apk` e la release è `voya_v0.1.0-1-release.apk`. La pagina **Informazioni app** legge nome, versione, build e tipo dall'applicazione installata; il filename è calcolato con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
+
+La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
 
 ## Attivazione dal badge
 

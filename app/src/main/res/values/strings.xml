@@ -80,4 +80,8 @@
     <string name="config_mistral_enabled">Mistral diretto</string>
     <string name="config_key_saved_short">chiave salvata</string>
     <string name="config_key_missing_short">chiave mancante</string>
+    <string name="open_app_info">Informazioni app</string>
+    <string name="app_info_title">Informazioni app</string>
+    <string name="app_info_unknown">non disponibile</string>
+    <string name="app_info_details">Applicazione: %1$s\nVersione: %2$s\nBuild: %3$d\nTipo build: %4$s\nFile APK della build: %5$s</string>
 </resources>

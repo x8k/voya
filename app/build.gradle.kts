@@ -20,6 +20,10 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -27,6 +31,19 @@ android {
 
     lint {
         lintConfig = file("lint.xml")
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val buildType = variant.buildType ?: variant.name
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(
+                output.versionName.orElse("unknown").zip(output.versionCode.orElse(0)) { versionName, versionCode ->
+                    "voya_v$versionName-$versionCode-$buildType.apk"
+                },
+            )
+        }
     }
 }
 
