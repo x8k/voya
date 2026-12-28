@@ -47,11 +47,10 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Con Combadge attivo, una nuova notifica produce due beep e nessun parlato immediato.
 - [ ] Circa 500 ms dopo l'inizio del segnale, e quindi al termine del doppio beep, si apre la finestra di 4 secondi.
 - [ ] Premendo il pulsante entro 4 secondi e dicendo “leggi la notifica”, Mistral riceve `allow_notification_read=true` e Voya legge localmente l'ultima notifica non letta.
-- [ ] Un bind Bluetooth o una richiesta di permesso ritardati non cambiano l'esito della pressione e non consumano una nuova finestra aperta durante l'attesa.
 - [ ] La notifica letta risulta segnata come letta; una seconda richiesta di lettura non la rilegge.
 - [ ] Premendo dopo 4 secondi, il tool di lettura non è disponibile e Voya non legge la notifica.
 - [ ] Senza una notifica precedente, “leggi” non produce una lettura.
-- [ ] Una seconda pressione non riusa la finestra già consumata, non consuma una nuova finestra se viene ignorata e non prolunga il timeout della sessione attiva.
+- [ ] Una seconda pressione non riusa la finestra già consumata.
 - [ ] Una nuova notifica rinnova la finestra e sostituisce la precedente nello store.
 - [ ] Le notifiche dell'app Voya e i group summary sono ignorati.
 - [ ] Con Combadge fermo non partono alert; aprendo l'app resta visibile l'ultima notifica ricevuta.
@@ -61,10 +60,11 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 ## Comandi e chiamate
 
 - [ ] “chiama +39 333 123 4567” funziona senza wake word e produce una richiesta di conferma con `+393331234567`, anche se il modello restituisce il numero senza `+`.
-- [ ] “Computer chiama +39 333 123 4567” produce lo stesso risultato, senza duplicare il prefisso nel comando.
+- [ ] “Computer chiama +39 333 123 4567” produce lo stesso risultato, senza duplicare il prefisso nel comando; prefissi diversi non vengono trattati come wake word.
 - [ ] Confermando Phone si apre `ACTION_DIAL` con il numero corretto; nessuna chiamata parte da sola.
 - [ ] Annullando la conferma non si apre alcuna app e il token viene invalidato.
-- [ ] Una conferma scaduta, sostituita o già consumata non apre il dialer/Signal, nemmeno da un'activity già aperta; un doppio tap non produce due intent.
+- [ ] Una conferma scaduta, sostituita o già consumata non apre il dialer/Signal, nemmeno da un'activity già aperta.
+- [ ] Un token valido non può essere abbinato a un canale o numero diverso; formattazioni equivalenti dello stesso numero restano valide dopo la normalizzazione.
 - [ ] Il comando Signal con numero E.164 apre una chat `signal.me/#p/+...`; la chiamata viene avviata manualmente in Signal.
 - [ ] Un numero locale per Signal non apre alcuna chat e Voya spiega che serve il prefisso internazionale.
 - [ ] “Che tempo fa a Milano” produce una risposta testuale/parlata e non apre alcuna conferma Phone o Signal.
@@ -80,18 +80,16 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 - [ ] Una risposta con Markdown, asterischi, URL, emoji ed emoticon viene pronunciata senza leggere i marcatori; il testo resta conciso, con al massimo due frasi e 280 caratteri.
 - [ ] Durante il TTS, dicendo “Computer” il parlato si ferma sia quando il riconoscimento restituisce un parziale sia quando restituisce soltanto il risultato finale.
-- [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando senza riattivare il riconoscimento prima del tempo previsto.
+- [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando; prefissi diversi da `Computer` non attivano l'interruzione.
 - [ ] **Interrompi lettura** ferma TTS e riconoscimento senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano separati.
-- [ ] Callback vocali che arrivano dopo stop, timeout dell'attesa o cambio sessione non eseguono comandi; il barge-in resta invece disponibile durante il TTS dopo la trascrizione.
+- [ ] Callback vocali che arrivano dopo stop, timeout o cambio sessione non eseguono comandi.
 - [ ] Con microfono non disponibile o permesso negato, il fallback manuale resta utilizzabile e l'errore non espone dettagli sensibili.
 
 ## Audio Bluetooth
 
 - [ ] Con il badge connesso, beep e TTS usano il dispositivo Bluetooth SCO/BLE, non il normale volume multimediale o cuffie cablate.
 - [ ] Il TTS usa `STREAM_VOICE_CALL` e il routing resta attivo fino a `onDone` o `onError`.
-- [ ] Il timeout di MainActivity, CombadgeService o AssistantActivity non interrompe un alert o un TTS con un altro proprietario attivo e non annulla una richiesta Mistral già avviata.
-- [ ] Un vecchio timeout non termina il comando di una sessione più recente e un callback vocale tardivo non viene eseguito.
-- [ ] In AssistantActivity la sessione BVRA e il relativo owner audio vengono rilasciati alla trascrizione, all'errore e al timeout; il barge-in durante il TTS resta utilizzabile e il routing torna normale dopo l'ultima utterance.
+- [ ] Il timeout di MainActivity, CombadgeService o AssistantActivity non interrompe un alert o un TTS con un altro proprietario attivo.
 - [ ] Il rilascio dell'ultimo proprietario ripristina `MODE_NORMAL`.
 - [ ] Il pulsante **Parla** della notifica persistente avvia il riconoscimento.
 - [ ] **Interrompi lettura** dalla notifica ferma il TTS senza terminare il servizio; **Stop servizio** termina servizio e ascolto e annulla la finestra di lettura.

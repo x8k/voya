@@ -1,9 +1,12 @@
 package it.x8k.voya
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.widget.Button
 import it.x8k.voya.core.CallChannel
 import it.x8k.voya.core.CallConfirmationRegistry
+import it.x8k.voya.core.CallRequest
+import it.x8k.voya.core.PhoneNumber
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +29,7 @@ class CallConfirmationActivityTest {
     private val controllers = mutableListOf<ActivityController<CallConfirmationActivity>>()
     private val app = RuntimeEnvironment.getApplication() as VoyaApplication
     private val registry = app.container.callConfirmationRegistry
+    private val notificationManager = app.getSystemService(NotificationManager::class.java)
 
     @Before
     fun resetRegistry() {
@@ -54,14 +58,15 @@ class CallConfirmationActivityTest {
 
     @Test
     fun cancelFinishesWithoutOpeningAnExternalAppAndInvalidatesToken() {
-        val token = registry.issue()
-        val activity = launch(CallChannel.PHONE.name, "+393331234567", token)
+        val request = CallRequest(CallChannel.PHONE, "+393331234567")
+        val token = registry.issue(request)
+        val activity = launch(CallChannel.PHONE.name, request.number, token)
 
         assertTrue(activity.findViewById<Button>(R.id.call_cancel_button).performClick())
 
         assertTrue(activity.isFinishing)
         assertNull(shadowOf(activity).nextStartedActivity)
-        assertFalse(registry.isCurrent(token))
+        assertFalse(registry.isCurrent(token, request))
     }
 
     @Test
@@ -101,21 +106,64 @@ class CallConfirmationActivityTest {
 
     @Test
     fun supersededConfirmationCannotOpenExternalApp() {
-        val firstToken = registry.issue()
-        val activity = launch(CallChannel.PHONE.name, "+393331111111", firstToken)
-        val secondToken = registry.issue()
+        val firstRequest = CallRequest(CallChannel.PHONE, "+393331111111")
+        val firstToken = registry.issue(firstRequest)
+        val activity = launch(CallChannel.PHONE.name, firstRequest.number, firstToken)
+        val secondRequest = CallRequest(CallChannel.PHONE, "+393332222222")
+        val secondToken = registry.issue(secondRequest)
 
         assertTrue(activity.findViewById<Button>(R.id.call_confirm_button).performClick())
 
         assertTrue(activity.isFinishing)
         assertNull(shadowOf(activity).nextStartedActivity)
-        assertFalse(registry.isCurrent(firstToken))
-        assertTrue(registry.isCurrent(secondToken))
+        assertFalse(registry.isCurrent(firstToken, firstRequest))
+        assertTrue(registry.isCurrent(secondToken, secondRequest))
+    }
+
+    @Test
+    fun mismatchedNumberCannotUseCurrentToken() {
+        val request = CallRequest(CallChannel.PHONE, "+393331234567")
+        val token = registry.issue(request)
+
+        val activity = launch(CallChannel.PHONE.name, "+393331111111", token)
+
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertTrue(registry.isCurrent(token, request))
+    }
+
+    @Test
+    fun notifierToActivityConfirmsNormalizedRequest() {
+        val request = CallRequest(CallChannel.PHONE, "+39 333 123 4567")
+        app.container.callRequestNotifier.notify(request)
+        val activity = launchIntent(currentNotificationIntent())
+
+        assertTrue(activity.findViewById<Button>(R.id.call_confirm_button).performClick())
+
+        val intent = shadowOf(activity).nextStartedActivity
+        assertNotNull(intent)
+        assertEquals(Intent.ACTION_DIAL, intent.action)
+        assertEquals("tel:+393331234567", intent.data.toString())
+    }
+
+    @Test
+    fun replacedNotificationIntentIsRejected() {
+        app.container.callRequestNotifier.notify(
+            CallRequest(CallChannel.PHONE, "+393331111111"),
+        )
+        val oldIntent = currentNotificationIntent()
+        app.container.callRequestNotifier.notify(
+            CallRequest(CallChannel.PHONE, "+393332222222"),
+        )
+
+        val activity = launchIntent(oldIntent)
+
+        assertTrue(activity.isFinishing)
+        assertNull(shadowOf(activity).nextStartedActivity)
     }
 
     @Test
     fun missingTokenFinishesWithoutBuildingConfirmation() {
-        val app = RuntimeEnvironment.getApplication()
         val intent = Intent(app, CallConfirmationActivity::class.java)
             .putExtra(CallConfirmationActivity.EXTRA_CHANNEL, CallChannel.PHONE.name)
             .putExtra(CallConfirmationActivity.EXTRA_NUMBER, "+393331234567")
@@ -131,13 +179,31 @@ class CallConfirmationActivityTest {
     private fun launch(
         channel: String,
         number: String,
-        token: CallConfirmationRegistry.Token = registry.issue(),
+        token: CallConfirmationRegistry.Token? = null,
     ): CallConfirmationActivity {
+        val request = runCatching {
+            CallRequest(
+                CallChannel.valueOf(channel),
+                requireNotNull(PhoneNumber.parse(number)).value,
+            )
+        }.getOrNull()
+        val actualToken = token ?: request?.let(registry::issue)
         val intent = Intent(app, CallConfirmationActivity::class.java)
             .putExtra(CallConfirmationActivity.EXTRA_CHANNEL, channel)
             .putExtra(CallConfirmationActivity.EXTRA_NUMBER, number)
-            .putExtra(CallConfirmationActivity.EXTRA_REQUEST_ID, token.id)
-            .putExtra(CallConfirmationActivity.EXTRA_REQUESTED_AT, token.requestedAt)
+        if (actualToken != null) {
+            intent.putExtra(CallConfirmationActivity.EXTRA_REQUEST_ID, actualToken.id)
+                .putExtra(CallConfirmationActivity.EXTRA_REQUESTED_AT, actualToken.requestedAt)
+        }
+        return launchIntent(intent)
+    }
+
+    private fun currentNotificationIntent(): Intent {
+        val notification = shadowOf(notificationManager).allNotifications.single()
+        return shadowOf(notification.contentIntent).savedIntent
+    }
+
+    private fun launchIntent(intent: Intent): CallConfirmationActivity {
         val controller = Robolectric.buildActivity(CallConfirmationActivity::class.java, intent)
         controllers.add(controller)
         controller.setup()

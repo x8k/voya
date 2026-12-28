@@ -12,6 +12,7 @@ import android.widget.TextView
 import android.widget.Toast
 import it.x8k.voya.core.CallChannel
 import it.x8k.voya.core.CallConfirmationRegistry
+import it.x8k.voya.core.CallRequest
 import it.x8k.voya.core.PhoneNumber
 import it.x8k.voya.core.SignalLinkBuilder
 
@@ -20,6 +21,7 @@ class CallConfirmationActivity : Activity() {
         (application as VoyaApplication).container.callConfirmationRegistry
     }
     private var confirmationToken: CallConfirmationRegistry.Token? = null
+    private var confirmationRequest: CallRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,12 +33,14 @@ class CallConfirmationActivity : Activity() {
             finish()
             return
         }
+        val request = CallRequest(channel, phoneNumber.value)
         val token = readToken(intent)
-        if (token == null || !registry.isCurrent(token)) {
+        if (token == null || !registry.isCurrent(token, request)) {
             rejectConfirmation()
             return
         }
         confirmationToken = token
+        confirmationRequest = request
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -59,31 +63,32 @@ class CallConfirmationActivity : Activity() {
             text = getString(
                 if (channel == CallChannel.PHONE) R.string.open_dialer else R.string.open_signal,
             )
-            setOnClickListener { openCallChannel(channel, phoneNumber) }
+            setOnClickListener { openCallChannel() }
         })
         layout.addView(Button(this).apply {
             id = R.id.call_cancel_button
             text = getString(R.string.cancel)
             setOnClickListener {
                 confirmationToken?.let(registry::invalidate)
-                confirmationToken = null
+                clearConfirmation()
                 finish()
             }
         })
         setContentView(layout)
     }
 
-    private fun openCallChannel(channel: CallChannel, phoneNumber: PhoneNumber) {
+    private fun openCallChannel() {
         val token = confirmationToken
-        if (token == null || !registry.consume(token)) {
+        val request = confirmationRequest
+        if (token == null || request == null || !registry.consume(token, request)) {
             rejectConfirmation()
             return
         }
-        confirmationToken = null
-        val callIntent = if (channel == CallChannel.PHONE) {
-            Intent(Intent.ACTION_DIAL, Uri.parse("tel:${phoneNumber.value}"))
+        clearConfirmation()
+        val callIntent = if (request.channel == CallChannel.PHONE) {
+            Intent(Intent.ACTION_DIAL, Uri.parse("tel:${request.number}"))
         } else {
-            val link = SignalLinkBuilder.build(phoneNumber)
+            val link = SignalLinkBuilder.build(requireNotNull(PhoneNumber.parse(request.number)))
             if (link == null) {
                 Toast.makeText(this, SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE, Toast.LENGTH_LONG).show()
                 finish()
@@ -108,6 +113,11 @@ class CallConfirmationActivity : Activity() {
             return null
         }
         return CallConfirmationRegistry.Token(id, requestedAt)
+    }
+
+    private fun clearConfirmation() {
+        confirmationToken = null
+        confirmationRequest = null
     }
 
     private fun rejectConfirmation() {

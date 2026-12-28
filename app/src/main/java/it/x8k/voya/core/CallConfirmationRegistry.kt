@@ -12,36 +12,42 @@ class CallConfirmationRegistry(
         val requestedAt: Long,
     )
 
-    private var latest: Token? = null
+    private data class Entry(
+        val token: Token,
+        val request: CallRequest,
+    )
+
+    private var latest: Entry? = null
 
     init {
         require(timeoutMillis >= 0L) { "Timeout must not be negative" }
     }
 
     @Synchronized
-    fun issue(): Token {
+    fun <T> transaction(block: () -> T): T = block()
+
+    @Synchronized
+    fun issue(request: CallRequest): Token {
         val token = Token(idGenerator(), now())
         require(token.id.isNotBlank()) { "Confirmation id must not be blank" }
-        latest = token
+        latest = Entry(token, request.normalized())
         return token
     }
 
     @Synchronized
-    fun isCurrent(token: Token): Boolean {
-        if (latest != token) {
-            return false
-        }
-        val elapsed = now() - token.requestedAt
+    fun isCurrent(token: Token, request: CallRequest): Boolean {
+        val current = latest ?: return false
+        val elapsed = now() - current.token.requestedAt
         if (elapsed < 0L || elapsed > timeoutMillis) {
             latest = null
             return false
         }
-        return true
+        return current.token == token && current.request == request.normalized()
     }
 
     @Synchronized
-    fun consume(token: Token): Boolean {
-        if (!isCurrent(token)) {
+    fun consume(token: Token, request: CallRequest): Boolean {
+        if (!isCurrent(token, request)) {
             return false
         }
         latest = null
@@ -50,7 +56,7 @@ class CallConfirmationRegistry(
 
     @Synchronized
     fun invalidate(token: Token) {
-        if (latest == token) {
+        if (latest?.token == token) {
             latest = null
         }
     }
@@ -59,6 +65,9 @@ class CallConfirmationRegistry(
     fun clear() {
         latest = null
     }
+
+    private fun CallRequest.normalized(): CallRequest =
+        CallRequest(channel, requireNotNull(PhoneNumber.parse(number)).value)
 
     companion object {
         const val DEFAULT_TIMEOUT_MS = 30_000L

@@ -79,7 +79,7 @@ Questi test usano fake e non richiedono una chiave Mistral reale. Non dimostrano
 1. Apri **Permessi** e concedi il ruolo **Digital assistant app**.
 2. Collega il badge in HFP. Se il pulsante invia BVRA, Android può avviare `ACTION_VOICE_COMMAND`.
 3. Voya avvia il riconoscimento vocale, il routing Bluetooth e l'ascolto. **Computer** è opzionale per i comandi normali.
-4. Durante il TTS, **Computer** interrompe la lettura e permette di dettare un nuovo comando. **Interrompi lettura** è il fallback manuale; **Chiudi sessione** termina invece la sessione. Il timeout di 60 secondi rilascia il riconoscimento in attesa; in `AssistantActivity` la sessione BVRA e il suo routing vengono rilasciati anche alla trascrizione o all'errore, senza cancellare la risposta Mistral in volo.
+4. Durante il TTS, **Computer** interrompe la lettura e permette di dettare un nuovo comando. **Interrompi lettura** è il fallback manuale; **Chiudi sessione** termina invece la sessione. Il timeout di 60 secondi rilascia riconoscimento vocale e routing audio.
 
 Senza ruolo assistente concesso, `AssistantActivity` non attiva il microfono. **Usa microfono del telefono** permette di collaudare gli intent senza badge.
 

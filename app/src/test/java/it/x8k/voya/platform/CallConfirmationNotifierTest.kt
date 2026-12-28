@@ -30,7 +30,8 @@ class CallConfirmationNotifierTest {
 
     @Test
     fun phoneNotificationContainsConfirmationActivityAndNumber() {
-        notifier.notify(CallRequest(CallChannel.PHONE, "+393331234567"))
+        val request = CallRequest(CallChannel.PHONE, "+393331234567")
+        notifier.notify(request)
 
         val notification = shadowOf(notificationManager).allNotifications.single()
         assertEquals(Notification.CATEGORY_CALL, notification.category)
@@ -47,7 +48,7 @@ class CallConfirmationNotifierTest {
         val intent = confirmationIntent(notification)
         assertEquals(CallChannel.PHONE.name, intent.getStringExtra(CallConfirmationActivity.EXTRA_CHANNEL))
         assertEquals("+393331234567", intent.getStringExtra(CallConfirmationActivity.EXTRA_NUMBER))
-        assertTrue(registry.isCurrent(token(intent)))
+        assertTrue(registry.isCurrent(token(intent), request))
     }
 
     @Test
@@ -66,11 +67,13 @@ class CallConfirmationNotifierTest {
 
     @Test
     fun newConfirmationReplacesAndInvalidatesPreviousRequest() {
-        notifier.notify(CallRequest(CallChannel.PHONE, "+393331111111"))
+        val firstRequest = CallRequest(CallChannel.PHONE, "+393331111111")
+        val secondRequest = CallRequest(CallChannel.PHONE, "+393332222222")
+        notifier.notify(firstRequest)
         val firstIntent = confirmationIntent(shadowOf(notificationManager).allNotifications.single())
         val firstToken = token(firstIntent)
 
-        notifier.notify(CallRequest(CallChannel.PHONE, "+393332222222"))
+        notifier.notify(secondRequest)
 
         val notifications = shadowOf(notificationManager).allNotifications
         assertEquals(1, notifications.size)
@@ -81,8 +84,8 @@ class CallConfirmationNotifierTest {
             secondIntent.getStringExtra(CallConfirmationActivity.EXTRA_NUMBER),
         )
         assertNotEquals(firstToken.id, secondToken.id)
-        assertFalse(registry.isCurrent(firstToken))
-        assertTrue(registry.isCurrent(secondToken))
+        assertFalse(registry.isCurrent(firstToken, firstRequest))
+        assertTrue(registry.isCurrent(secondToken, secondRequest))
     }
 
     private fun token(intent: Intent): CallConfirmationRegistry.Token {

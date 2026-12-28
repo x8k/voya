@@ -33,14 +33,8 @@ class MainActivity : Activity() {
     private lateinit var notificationListener: (IncomingNotification) -> Unit
     private var pendingPermissionAction: (() -> Unit)? = null
     private val audioTimeout = Runnable {
-        val listeningStopped = ::controller.isInitialized && controller.stopListening()
-        if (listeningStopped) {
-            if (::container.isInitialized) {
-                container.bluetoothAudioRouter.release(AUDIO_OWNER)
-            }
-            if (::statusText.isInitialized) {
-                statusText.text = getString(R.string.assistant_timeout)
-            }
+        if (::container.isInitialized) {
+            container.bluetoothAudioRouter.release(AUDIO_OWNER)
         }
     }
 
@@ -59,12 +53,6 @@ class MainActivity : Activity() {
             notificationWindow = container.notificationWindow,
             ioExecutor = ioExecutor,
             callbackExecutor = mainExecutor,
-            onListeningFinished = {
-                if (::combadgeButton.isInitialized) {
-                    combadgeButton.removeCallbacks(audioTimeout)
-                }
-                container.bluetoothAudioRouter.release(AUDIO_OWNER)
-            },
         )
         notificationListener = { notification ->
             runOnUiThread { showLatest(notification) }
@@ -179,20 +167,17 @@ class MainActivity : Activity() {
         layout.addView(actionButton(R.string.simulate_combadge_button) {
             withPermissions {
                 if (CombadgeService.isRunning) {
-                    combadgeButton.removeCallbacks(audioTimeout)
                     startService(
                         Intent(this, CombadgeService::class.java)
                             .setAction(CombadgeService.ACTION_LISTEN),
                     )
-                    statusText.text = getString(R.string.listening_started)
                 } else {
+                    combadgeButton.removeCallbacks(audioTimeout)
                     container.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    if (controller.onCombadgePressed()) {
-                        combadgeButton.removeCallbacks(audioTimeout)
-                        combadgeButton.postDelayed(audioTimeout, SESSION_TIMEOUT_MS)
-                        statusText.text = getString(R.string.listening_started)
-                    }
+                    controller.onCombadgePressed()
+                    combadgeButton.postDelayed(audioTimeout, SESSION_TIMEOUT_MS)
                 }
+                statusText.text = getString(R.string.listening_started)
             }
         })
         latestText = TextView(this).apply {
