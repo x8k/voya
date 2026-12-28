@@ -14,7 +14,7 @@ fun interface AssistantGatewayProvider {
     fun get(): AssistantGateway
 }
 
-class AssistantException(
+open class AssistantException(
     message: String,
     val userMessage: String? = null,
 ) : Exception(message)

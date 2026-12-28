@@ -20,6 +20,8 @@ Pulsante Combadge / input di test / Digital assistant app
        -> CredentialStore: chiave decifrata solo on demand
   -> MistralAssistantGateway -> HTTPS -> Mistral Chat Completions
   -> MistralResponseParser: valida tool e argomenti; legge solo chunk di testo, non reasoning
+  -> DirectiveIntentPolicy: confronta intento e numero con il comando originale
+  -> fallback testuale con tool_choice=none se il tool Phone/Signal non è coerente o ha argomenti invalidi
   -> CombadgeController: blocca una lettura non consentita
   -> AppDirectiveHandler
        -> TTS locale oppure notifica di conferma Phone/Signal
@@ -65,7 +67,7 @@ TTS usa `TextToSpeech.Engine.KEY_PARAM_STREAM` con `AudioManager.STREAM_VOICE_CA
 
 ## Parlato conciso e interruzione
 
-`SpeechTextSanitizer` rimuove Markdown, link, emoji ed emoticon, converte le interruzioni di riga in pausa e limita il testo a due frasi e 280 caratteri. Il prompt Mistral richiede una o due frasi in stile computer di bordo; il sanitizer resta il controllo locale obbligatorio perché il prompt non è una garanzia. La richiesta principale conserva un limite di 512 token per non troncare tool call o reasoning prima della risposta; il limite del testo parlato resta applicato localmente. Il test del modello usa 32 token e accetta una risposta reasoning valida anche senza testo finale.
+`SpeechTextSanitizer` rimuove Markdown, link, emoji ed emoticon, converte le interruzioni di riga in pausa e limita il testo a due frasi e 280 caratteri. Il prompt Mistral richiede una o due frasi in stile computer di bordo; il sanitizer resta il controllo locale obbligatorio perché il prompt non è una garanzia. La richiesta principale conserva un limite di 512 token per non troncare tool call o reasoning prima della risposta; il limite del testo parlato resta applicato localmente. Il test del modello usa 32 token e accetta una risposta reasoning valida anche senza testo finale. Tutte le richieste omettono `temperature`: la [documentazione Chat Completions](https://docs.mistral.ai/api/endpoint/chat) indica che il default varia per modello, e i modelli Mistral 5 rifiutano `temperature=0` perché controllata da `reasoning_effort`.
 
 Ogni `CombadgeController` riceve una factory e crea un `AppDirectiveHandler` con un output di sessione. Questo output passa da `CombadgeController`, che avvia il riconoscimento su `TextToSpeech.onStart`. La parola `Computer` è riconosciuta sia nei risultati parziali sia nel risultato finale; `Compute` non è una wake word. Un generation counter ignora callback tardive dopo stop, timeout o nuova sessione. **Interrompi lettura** chiama `interrupt()` senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano azioni distinte.
 
@@ -88,7 +90,7 @@ Mistral restituisce una risposta Chat Completions. Sono ammesse soltanto queste 
 {"type":"speak","text":"Testo da pronunciare"}
 ```
 
-Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida tipo, contesto e numero prima dell'esecuzione. Phone usa `ACTION_DIAL` dopo conferma. Signal apre un link `signal.me` con numero E.164 dopo conferma; il `+` resta non codificato, come richiesto dal parser Signal. La chiamata viene avviata dall'utente in Signal.
+Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida tipo, contesto e numero prima dell'esecuzione. `DirectiveIntentPolicy` consente `dial_phone` soltanto se il comando normalizzato contiene un intento Phone, nessun riferimento a Signal e un numero con le stesse cifre dettate dall'utente. Consente `open_signal_chat` soltanto con un riferimento esplicito a Signal e lo stesso numero E.164. In entrambi i casi la direttiva eseguita contiene il numero normalizzato estratto dal comando, non la riformulazione del modello: per Phone questo preserva anche il `+` quando il modello lo omette. Un tool non coerente o con argomenti Phone/Signal invalidi non viene restituito al controller: `MistralAssistantGateway` ripete la richiesta con `tool_choice=none`, senza `tools`, e il parser rifiuta qualsiasi tool call anche in quella risposta. Questa eccezione specifica non intercetta errori HTTP, autenticazione, rete o lettura notifiche fuori finestra. Phone usa `ACTION_DIAL` dopo conferma. Signal apre un link `signal.me` con numero E.164 dopo conferma; il `+` resta non codificato, come richiesto dal parser Signal. La chiamata viene avviata dall'utente in Signal.
 
 ## Test ed evidenze
 
@@ -97,5 +99,7 @@ Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida 
 - Test JVM per sanitizer, wake word `Computer`, risultati parziali e finali, interruzione manuale e callback tardive.
 - Test Robolectric su API 35 per dropdown e prezzi dei modelli, selezione e persistenza, aggiornamento modelli con client fake, test credenziale e modello, navigazione home, informazioni app, notifiche e conferme Phone/Signal, permessi, blocco dell'assistente senza ruolo, impostazioni e mapper delle notifiche.
 - Test che verificano la presenza del tool di lettura solo nel contesto autorizzato e il suo rifiuto fuori finestra.
+- Test di `DirectiveIntentPolicy` per domande generiche, numeri dettati e non dettati, formato locale/internazionale, distinzione Phone/Signal e falsi positivi lessicali.
+- Test HTTP che simulano tool Phone/Signal errati o malformati, verificano il fallback `tool_choice=none` senza `temperature`, rifiutano un secondo tool call e verificano che errori di servizio e notifiche fuori finestra non attivino il fallback.
 - Build APK, lint e test demandati alla CI. Un test scritto non è prova che il run sia stato completato.
 - Keystore, StrongBox, microfono, Bluetooth, notification access, TTS e Signal richiedono prove su device. Il badge reale richiede una verifica separata del protocollo HFP/BVRA o proprietario.

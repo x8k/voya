@@ -99,6 +99,7 @@ class MistralModelServiceTest {
         val request = JSONObject(requestBody)
         assertEquals("mistral-5-nano", request.getString("model"))
         assertEquals(32, request.getInt("max_tokens"))
+        assertFalse(request.has("temperature"))
         assertFalse(request.has("tools"))
         assertEquals(
             "Test di connettività. Rispondi soltanto OK.",
