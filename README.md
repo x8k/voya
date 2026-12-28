@@ -2,6 +2,8 @@
 
 App Android per un assistente vocale in stile Combadge. Mistral interpreta il comando e restituisce un'azione; **Voya valida ed esegue l'azione sul telefono**. Non esiste un backend. Le chiamate richiedono sempre una conferma utente.
 
+Versione corrente: **0.5.0** (versionCode **5**).
+
 ## Cosa fa questa versione
 
 - Riceve le notifiche con `NotificationListenerService`, le sanifica e le conserva in memoria senza leggerle immediatamente.
@@ -12,6 +14,7 @@ App Android per un assistente vocale in stile Combadge. Mistral interpreta il co
 - Omette `temperature` nelle richieste Chat Completions, così ogni modello usa il default supportato, inclusi i modelli reasoning Mistral 5.
 - Accetta comandi con o senza il prefisso **Computer**, per esempio `chiama +39 333 123 4567` oppure `leggi la notifica`.
 - Limita il parlato a testo semplice e conciso, al massimo due frasi e 280 caratteri, rimuovendo Markdown, URL, emoji ed emoticon prima del TTS. Durante la lettura, la parola **Computer** oppure il pulsante **Interrompi lettura** ferma il TTS; il riconoscimento per l'interruzione è attivo soltanto mentre Voya parla.
+- Isola ogni sessione di riconoscimento con un `SpeechRecognizer` dedicato: start, stop e close invalidano i callback precedenti, risultati finali ed errori sono accettati una sola volta e le risorse vengono rilasciate anche dopo un avvio non riuscito.
 - Per Phone apre `ACTION_DIAL` dopo conferma. Per Signal apre la chat `signal.me` dopo conferma; la chiamata Signal viene avviata manualmente dall'utente.
 - Usa `STREAM_VOICE_CALL` per TTS e segnali. Un router condiviso seleziona il dispositivo Bluetooth SCO/BLE e mantiene il routing finché esiste almeno un proprietario attivo.
 - Può essere impostata come **Digital assistant app** per gestire `ACTION_ASSIST`, `ACTION_VOICE_COMMAND` e il pulsante HFP/BVRA.
@@ -23,7 +26,7 @@ La home apre tre pagine separate:
 
 1. **Configurazione Mistral**: endpoint API, token e modello selezionabile da un menu a discesa. I modelli predefiniti mostrano ID e prezzi input/output; per i modelli remoti senza listino noto viene indicato **Costo non disponibile**. **Aggiorna modelli dall'endpoint** esegue `GET /v1/models`, filtra i modelli compatibili con chat e function calling e conserva la selezione anche se il modello non è più presente nel catalogo remoto. **Testa API e token** esegue `GET /v1/models` e una richiesta Chat Completions sul modello selezionato, senza sostituire l'elenco; il salvataggio resta un passaggio separato. Una risposta di reasoning valida è accettata anche se il limite di token interrompe la generazione prima del testo finale. Il test verifica raggiungibilità e risposta chat, non dimostra da solo la compatibilità function calling né sostituisce una prova live. Sono disponibili salvataggio e rimozione della chiave.
 2. **Permessi**: permessi runtime per microfono, Bluetooth e notifiche, accesso al `NotificationListenerService` e ruolo **Digital assistant app**.
-3. **Informazioni app**: nome dell'applicazione, `versionName`, build version `AAAAMMGG-<sha5>`, `versionCode`, tipo di build e filename APK previsto dalla build.
+3. **Informazioni app**: nome dell'applicazione, `versionName`, build version `AAAAMMGGZ-<sha5>`, `versionCode`, tipo di build e filename APK previsto dalla build.
 
 Endpoint predefinito: `https://api.mistral.ai/v1/chat/completions`. Modello predefinito: `ministral-3b-latest`. Un endpoint personalizzato riceve il token e i comandi dell'utente: va configurato solo se è fidato. Le azioni demo della home non sostituiscono il percorso Mistral live né sono presenti nella pagina Configurazione.
 
@@ -64,13 +67,15 @@ Requisiti: JDK 17, Android SDK Platform 37 e Build Tools 36.
 adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 ```
 
-Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione. Con la versione corrente il pattern è `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-debug.apk` per il debug e `voya_v0.4.0-<AAAAMMGG>-<sha5>-4-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
+Il file APK segue il formato `voya_v<versionName>-<AAAAMMGGZ>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione. Con la versione corrente il pattern è `voya_v0.5.0-<AAAAMMGGZ>-<sha5>-5-debug.apk` per il debug e `voya_v0.5.0-<AAAAMMGGZ>-<sha5>-5-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
 
 La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
 
 ## Test automatici
 
 `./gradlew test` include test JVM e test Robolectric su API 35, compatibili con JDK 17. La suite copre il menu dei modelli con ID e prezzi, selezione e salvataggio, modelli custom, test di credenziale e modello selezionato, conservazione della selezione durante il refresh, sanitizzazione del parlato, interruzione vocale e manuale, contenuto Mistral a chunk, navigazione home, informazioni app, notifiche e conferme Phone/Signal, direttiva di lettura, mapper e store delle notifiche, permessi, blocco dell'assistente senza ruolo, endpoint e persistenza delle impostazioni. Le regressioni del comando verificano che una domanda generica non esegua un tool Phone errato, che un numero non dettato venga rifiutato, che gli argomenti Phone/Signal malformati attivino il fallback e che il fallback senza tool rifiuti ulteriori tool call. Errori di servizio e letture fuori finestra non vengono convertiti in fallback.
+
+I test di `AndroidSpeechInput` coprono anche code start/stop/close, callback tardivi o duplicati, sostituzione del recognizer, errori di permesso/disponibilità e cleanup dopo fallimenti.
 
 Questi test usano fake e non richiedono una chiave Mistral reale. Non dimostrano il funzionamento di Keystore/StrongBox, rete Mistral, microfono, TTS, Bluetooth o badge reale: per questi restano obbligatorie le prove su device in [`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md). La presenza di un test non dimostra che il run sia stato completato; l'esito va verificato nella CI del commit.
 
