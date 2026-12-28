@@ -4,7 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class CombadgeControllerTest {
     private val directExecutor = Executor { it.run() }
@@ -253,6 +256,104 @@ class CombadgeControllerTest {
 
         assertEquals(1, speechOutput.stopCalls)
         assertEquals(1, gatewayCalls)
+    }
+
+    @Test
+    fun staleTimeoutCannotStopNewSession() {
+        val controller = controller(commandGateway())
+        val first = requireNotNull(controller.onCombadgePressed())
+        assertEquals(first, controller.currentSessionToken())
+        controller.interrupt()
+        assertEquals(null, controller.currentSessionToken())
+        val second = requireNotNull(controller.onCombadgePressed())
+
+        assertEquals(second, controller.currentSessionToken())
+        assertFalse(controller.isCurrentSession(first))
+        assertTrue(controller.isCurrentSession(second))
+        assertFalse(controller.stopSession(first))
+        speechInput.commandTranscript("stato")
+
+        assertEquals(1, gatewayCalls)
+        assertTrue(controller.stopSession(second))
+    }
+
+    @Test
+    fun newTextSessionDropsOlderQueuedGatewayResult() {
+        val requests = mutableListOf<Runnable>()
+        val controller = controller(
+            commandGateway(),
+            ioExecutor = Executor { requests.add(it) },
+        )
+        controller.onTranscript("stato")
+        controller.onTranscript("chiama 0212345678")
+        assertEquals(2, requests.size)
+
+        requests[0].run()
+        assertEquals(0, gatewayCalls)
+        requests[1].run()
+
+        assertEquals(1, gatewayCalls)
+        assertEquals("chiama 0212345678", lastCommand)
+    }
+
+    @Test
+    fun newTextSessionDropsOlderQueuedDirective() {
+        val callbacks = mutableListOf<Runnable>()
+        val controller = controller(
+            commandGateway(),
+            callbackExecutor = Executor { callbacks.add(it) },
+        )
+        controller.onTranscript("stato")
+        controller.onTranscript("chiama 0212345678")
+        assertEquals(2, callbacks.size)
+
+        callbacks.forEach { it.run() }
+
+        assertEquals(
+            listOf<AssistantDirective>(AssistantDirective.DialPhone("0212345678")),
+            directives,
+        )
+    }
+
+    @Test
+    fun inFlightGatewayResultCannotDispatchIntoNewTextSession() {
+        val oldStarted = CountDownLatch(1)
+        val releaseOld = CountDownLatch(1)
+        val ioExecutor = Executors.newSingleThreadExecutor()
+        val callbacks = mutableListOf<Runnable>()
+        val gateway = AssistantGateway { command, _ ->
+            if (command == "stato") {
+                oldStarted.countDown()
+                check(releaseOld.await(5, TimeUnit.SECONDS))
+                AssistantDirective.Speak("vecchia")
+            } else {
+                AssistantDirective.DialPhone("0212345678")
+            }
+        }
+        val controller = controller(
+            gateway,
+            ioExecutor = ioExecutor,
+            callbackExecutor = Executor { callbacks.add(it) },
+        )
+        try {
+            controller.onTranscript("stato")
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            controller.onTranscript("chiama 0212345678")
+            releaseOld.countDown()
+            ioExecutor.shutdown()
+
+            assertTrue(ioExecutor.awaitTermination(5, TimeUnit.SECONDS))
+            callbacks.forEach { it.run() }
+
+            assertEquals(2, gatewayCalls)
+            assertEquals(
+                listOf<AssistantDirective>(AssistantDirective.DialPhone("0212345678")),
+                directives,
+            )
+        } finally {
+            releaseOld.countDown()
+            ioExecutor.shutdownNow()
+        }
     }
 
     private var lastCommand: String? = null

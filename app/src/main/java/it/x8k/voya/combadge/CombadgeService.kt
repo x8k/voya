@@ -30,12 +30,7 @@ class CombadgeService : Service() {
     private val openInteractionWindow = Runnable {
         applicationContainer.notificationWindow.open()
     }
-    private val sessionTimeout = Runnable {
-        if (::controller.isInitialized) {
-            controller.stop()
-        }
-        applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
-    }
+    private var sessionTimeout: Runnable? = null
     private val notificationListener: (IncomingNotification) -> Unit = {
         mainHandler.post {
             applicationContainer.alertPlayer.playNotificationAlert()
@@ -72,14 +67,17 @@ class CombadgeService : Service() {
             }
             ACTION_INTERRUPT -> {
                 controller.interrupt()
+                cancelSessionTimeout()
+                applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
                 return START_NOT_STICKY
             }
             ACTION_LISTEN -> {
                 if (foreground) {
-                    mainHandler.removeCallbacks(sessionTimeout)
                     applicationContainer.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    controller.onCombadgePressed()
-                    mainHandler.postDelayed(sessionTimeout, SESSION_TIMEOUT_MS)
+                    val token = controller.onCombadgePressed() ?: controller.currentSessionToken()
+                    if (token != null) {
+                        scheduleSessionTimeout(token)
+                    }
                 } else {
                     stopSelf()
                 }
@@ -101,7 +99,7 @@ class CombadgeService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(openInteractionWindow)
-        mainHandler.removeCallbacks(sessionTimeout)
+        cancelSessionTimeout()
         applicationContainer.dispatcher.removeListener(notificationListener)
         applicationContainer.notificationWindow.clear()
         applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
@@ -111,6 +109,22 @@ class CombadgeService : Service() {
         foreground = false
         isRunning = false
         super.onDestroy()
+    }
+
+    private fun cancelSessionTimeout() {
+        sessionTimeout?.let(mainHandler::removeCallbacks)
+        sessionTimeout = null
+    }
+
+    private fun scheduleSessionTimeout(token: CombadgeController.SessionToken) {
+        cancelSessionTimeout()
+        val timeout = Runnable {
+            if (controller.stopSession(token)) {
+                applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
+            }
+        }
+        sessionTimeout = timeout
+        mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
     }
 
     private fun persistentNotification(): Notification {

@@ -32,11 +32,7 @@ class MainActivity : Activity() {
     private lateinit var commandInput: EditText
     private lateinit var notificationListener: (IncomingNotification) -> Unit
     private var pendingPermissionAction: (() -> Unit)? = null
-    private val audioTimeout = Runnable {
-        if (::container.isInitialized) {
-            container.bluetoothAudioRouter.release(AUDIO_OWNER)
-        }
-    }
+    private var audioTimeout: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +69,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         container.dispatcher.removeListener(notificationListener)
         if (::combadgeButton.isInitialized) {
-            combadgeButton.removeCallbacks(audioTimeout)
+            cancelAudioTimeout()
         }
         container.bluetoothAudioRouter.release(AUDIO_OWNER)
         controller.stop()
@@ -172,10 +168,11 @@ class MainActivity : Activity() {
                             .setAction(CombadgeService.ACTION_LISTEN),
                     )
                 } else {
-                    combadgeButton.removeCallbacks(audioTimeout)
                     container.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    controller.onCombadgePressed()
-                    combadgeButton.postDelayed(audioTimeout, SESSION_TIMEOUT_MS)
+                    val token = controller.onCombadgePressed() ?: controller.currentSessionToken()
+                    if (token != null) {
+                        scheduleAudioTimeout(token)
+                    }
                 }
                 statusText.text = getString(R.string.listening_started)
             }
@@ -196,18 +193,38 @@ class MainActivity : Activity() {
             if (command.isEmpty()) {
                 statusText.text = getString(R.string.command_empty)
             } else {
+                cancelAudioTimeout()
+                container.bluetoothAudioRouter.release(AUDIO_OWNER)
                 controller.onTranscript(command)
                 statusText.text = getString(R.string.command_sent)
             }
         })
         layout.addView(actionButton(R.string.stop_speaking) {
             controller.interrupt()
+            cancelAudioTimeout()
+            container.bluetoothAudioRouter.release(AUDIO_OWNER)
             statusText.text = getString(R.string.speaking_stopped)
         }.apply { id = R.id.stop_speaking_button })
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(layout)
         })
+    }
+
+    private fun cancelAudioTimeout() {
+        audioTimeout?.let(combadgeButton::removeCallbacks)
+        audioTimeout = null
+    }
+
+    private fun scheduleAudioTimeout(token: CombadgeController.SessionToken) {
+        cancelAudioTimeout()
+        val timeout = Runnable {
+            if (controller.isCurrentSession(token)) {
+                container.bluetoothAudioRouter.release(AUDIO_OWNER)
+            }
+        }
+        audioTimeout = timeout
+        combadgeButton.postDelayed(timeout, SESSION_TIMEOUT_MS)
     }
 
     private fun actionButton(label: Int, action: () -> Unit): Button = Button(this).apply {

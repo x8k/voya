@@ -83,6 +83,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando; prefissi diversi da `Computer` non attivano l'interruzione.
 - [ ] **Interrompi lettura** ferma TTS e riconoscimento senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano separati.
 - [ ] Callback vocali che arrivano dopo stop, timeout o cambio sessione non eseguono comandi.
+- [ ] Un timeout precedente non termina una sessione più recente e un risultato Mistral accodato prima di un nuovo comando non viene dispatchato nella nuova sessione.
 - [ ] Con microfono non disponibile o permesso negato, il fallback manuale resta utilizzabile e l'errore non espone dettagli sensibili.
 
 ## Audio Bluetooth
