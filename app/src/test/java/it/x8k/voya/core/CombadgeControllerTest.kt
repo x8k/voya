@@ -356,6 +356,45 @@ class CombadgeControllerTest {
         }
     }
 
+    @Test
+    fun checkedSpeechForwardsEveryTerminalResult() {
+        lateinit var sessionOutput: SpeechOutput
+        val controller = controller(
+            AssistantGateway { _, _ -> AssistantDirective.DialPhone("0212345678") },
+            onSessionOutput = { sessionOutput = it },
+        )
+        controller.onTranscript("stato")
+        val expected = listOf(SpeechResult.DONE, SpeechResult.ERROR, SpeechResult.STOPPED)
+        val results = mutableListOf<SpeechResult>()
+
+        expected.forEach { result ->
+            sessionOutput.speakChecked("Test", onStart = {}, onComplete = results::add)
+            speechOutput.finishSpeech(result)
+        }
+
+        assertEquals(expected, results)
+    }
+
+    @Test
+    fun checkedSpeechAfterSessionEndCompletesAsStopped() {
+        lateinit var sessionOutput: SpeechOutput
+        val controller = controller(
+            AssistantGateway { _, _ -> AssistantDirective.DialPhone("0212345678") },
+            onSessionOutput = { sessionOutput = it },
+        )
+        controller.onTranscript("stato")
+        controller.interrupt()
+        var result: SpeechResult? = null
+
+        sessionOutput.speakChecked(
+            "Test",
+            onStart = { error("Non deve avviare una sessione terminata") },
+            onComplete = { result = it },
+        )
+
+        assertEquals(SpeechResult.STOPPED, result)
+    }
+
     private var lastCommand: String? = null
 
     private fun commandGateway() = AssistantGateway { command, _ ->
@@ -372,6 +411,7 @@ class CombadgeControllerTest {
         window: NotificationInteractionWindow = NotificationInteractionWindow(),
         ioExecutor: Executor = directExecutor,
         callbackExecutor: Executor = directExecutor,
+        onSessionOutput: (SpeechOutput) -> Unit = {},
     ): CombadgeController {
         val countingGateway = AssistantGateway { command, context ->
             gatewayCalls += 1
@@ -381,6 +421,7 @@ class CombadgeControllerTest {
             speechInput = speechInput,
             gatewayProvider = AssistantGatewayProvider { countingGateway },
             directiveHandlerFactory = { output ->
+                onSessionOutput(output)
                 DirectiveHandler { directive ->
                     directives.add(directive)
                     if (directive is AssistantDirective.Speak) {
@@ -435,28 +476,36 @@ class CombadgeControllerTest {
     private class FakeSpeechOutput : SpeechOutput {
         val spoken = mutableListOf<String>()
         var stopCalls = 0
-        private var activeFinish: (() -> Unit)? = null
+        private var activeComplete: ((SpeechResult) -> Unit)? = null
 
         override fun speak(text: String) {
             spoken.add(text)
         }
 
         override fun speak(text: String, onStart: () -> Unit, onFinish: () -> Unit) {
-            activeFinish?.invoke()
+            speakChecked(text, onStart) { onFinish() }
+        }
+
+        override fun speakChecked(
+            text: String,
+            onStart: () -> Unit,
+            onComplete: (SpeechResult) -> Unit,
+        ) {
+            activeComplete?.invoke(SpeechResult.STOPPED)
             spoken.add(text)
-            activeFinish = onFinish
+            activeComplete = onComplete
             onStart()
         }
 
         override fun stop() {
             stopCalls += 1
-            finishSpeech()
+            finishSpeech(SpeechResult.STOPPED)
         }
 
-        fun finishSpeech() {
-            val callback = activeFinish
-            activeFinish = null
-            callback?.invoke()
+        fun finishSpeech(result: SpeechResult = SpeechResult.DONE) {
+            val callback = activeComplete
+            activeComplete = null
+            callback?.invoke(result)
         }
     }
 

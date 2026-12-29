@@ -34,9 +34,24 @@ class CombadgeController(
 
     private val sessionSpeechOutput = object : SpeechOutput {
         override fun speak(text: String) {
-            synchronized(stateLock) {
-                val token = currentSession ?: return
-                speakWithBargeInLocked(text, token)
+            speakChecked(text, onStart = {}, onComplete = {})
+        }
+
+        override fun speak(text: String, onStart: () -> Unit, onFinish: () -> Unit) {
+            speakChecked(text, onStart) { onFinish() }
+        }
+
+        override fun speakChecked(
+            text: String,
+            onStart: () -> Unit,
+            onComplete: (SpeechResult) -> Unit,
+        ) {
+            val immediateResult = synchronized(stateLock) {
+                val token = currentSession ?: return@synchronized SpeechResult.STOPPED
+                speakWithBargeInLocked(text, token, onStart, onComplete)
+            }
+            if (immediateResult != null) {
+                onComplete(immediateResult)
             }
         }
 
@@ -261,13 +276,18 @@ class CombadgeController(
         }
     }
 
-    private fun speakWithBargeInLocked(text: String, token: SessionToken) {
+    private fun speakWithBargeInLocked(
+        text: String,
+        token: SessionToken,
+        onStart: () -> Unit,
+        onComplete: (SpeechResult) -> Unit,
+    ): SpeechResult? {
         if (currentSession != token) {
-            return
+            return SpeechResult.STOPPED
         }
         val sanitized = SpeechTextSanitizer.sanitize(text)
         if (sanitized.isEmpty()) {
-            return
+            return SpeechResult.DONE
         }
         val generation = speechGeneration.incrementAndGet()
         if (bargeInListening.getAndSet(false)) {
@@ -275,15 +295,27 @@ class CombadgeController(
         }
         bargeInTriggered = false
         speaking = true
+        var completed = false
         try {
-            speechOutput.speak(
+            speechOutput.speakChecked(
                 sanitized,
-                onStart = { onSpeechStart(token, generation) },
-                onFinish = { onSpeechFinish(token, generation) },
+                onStart = {
+                    onSpeechStart(token, generation)
+                    onStart()
+                },
+                onComplete = { result ->
+                    completed = true
+                    onSpeechFinish(token, generation)
+                    onComplete(result)
+                },
             )
         } catch (_: Exception) {
-            onSpeechFinish(token, generation)
+            if (!completed) {
+                onSpeechFinish(token, generation)
+                return SpeechResult.ERROR
+            }
         }
+        return null
     }
 
     private fun onSpeechStart(token: SessionToken, generation: Int) {
