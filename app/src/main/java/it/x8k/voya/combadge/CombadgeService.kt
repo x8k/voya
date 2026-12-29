@@ -11,7 +11,8 @@ import it.x8k.voya.MainActivity
 import it.x8k.voya.R
 import it.x8k.voya.VoyaApplication
 import it.x8k.voya.core.CombadgeController
-import it.x8k.voya.core.IncomingNotification
+import it.x8k.voya.core.NotificationEvent
+import it.x8k.voya.core.SessionCleanupOwner
 import it.x8k.voya.platform.AndroidSpeechInput
 import it.x8k.voya.platform.VoyaNotifications
 import java.util.concurrent.Executor
@@ -23,19 +24,18 @@ class CombadgeService : Service() {
     private lateinit var speechInput: AndroidSpeechInput
     private lateinit var controller: CombadgeController
     private lateinit var ioExecutor: ExecutorService
+    private lateinit var notificationExecutor: ExecutorService
     private var foreground = false
     private val applicationContainer by lazy {
         (application as VoyaApplication).container
     }
-    private val openInteractionWindow = Runnable {
-        applicationContainer.notificationWindow.open()
-    }
     private var sessionTimeout: Runnable? = null
-    private val notificationListener: (IncomingNotification) -> Unit = {
-        mainHandler.post {
-            applicationContainer.alertPlayer.playNotificationAlert()
-            mainHandler.removeCallbacks(openInteractionWindow)
-            mainHandler.postDelayed(openInteractionWindow, ALERT_TO_WINDOW_MS)
+    private val sessionCleanupOwner = SessionCleanupOwner()
+    private val notificationListener: (NotificationEvent) -> Unit = { event ->
+        if (event is NotificationEvent.Added) {
+            mainHandler.post {
+                applicationContainer.alertPlayer.playNotificationAlert()
+            }
         }
     }
 
@@ -44,16 +44,21 @@ class CombadgeService : Service() {
         VoyaNotifications.ensureChannels(this)
         speechInput = AndroidSpeechInput(this)
         ioExecutor = Executors.newSingleThreadExecutor()
+        notificationExecutor = Executors.newSingleThreadExecutor()
         val mainExecutor = Executor { command -> mainHandler.post(command) }
         controller = CombadgeController(
             speechInput = speechInput,
             gatewayProvider = applicationContainer.gatewayProvider,
             directiveHandlerFactory = applicationContainer.directiveHandlerFactory,
+            notificationProcessorFactory = applicationContainer.notificationProcessorFactory,
             speechOutput = applicationContainer.speechOutput,
             store = applicationContainer.store,
-            notificationWindow = applicationContainer.notificationWindow,
             ioExecutor = ioExecutor,
+            notificationExecutor = notificationExecutor,
             callbackExecutor = mainExecutor,
+            terminalSessionListener = { token ->
+                mainHandler.post { finishOwnedSession(token) }
+            },
         )
         applicationContainer.dispatcher.addListener(notificationListener)
         isRunning = true
@@ -62,10 +67,12 @@ class CombadgeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                sessionCleanupOwner.clear()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_INTERRUPT -> {
+                sessionCleanupOwner.clear()
                 controller.interrupt()
                 cancelSessionTimeout()
                 applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
@@ -74,9 +81,12 @@ class CombadgeService : Service() {
             ACTION_LISTEN -> {
                 if (foreground) {
                     applicationContainer.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    val token = controller.onCombadgePressed() ?: controller.currentSessionToken()
+                    val token = controller.onCombadgePressed()
+                    sessionCleanupOwner.replace(token)
                     if (token != null) {
                         scheduleSessionTimeout(token)
+                    } else {
+                        applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
                     }
                 } else {
                     stopSelf()
@@ -98,14 +108,14 @@ class CombadgeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(openInteractionWindow)
+        sessionCleanupOwner.clear()
         cancelSessionTimeout()
         applicationContainer.dispatcher.removeListener(notificationListener)
-        applicationContainer.notificationWindow.clear()
         applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
         controller.stop()
         speechInput.close()
         ioExecutor.shutdownNow()
+        notificationExecutor.shutdownNow()
         foreground = false
         isRunning = false
         super.onDestroy()
@@ -119,12 +129,21 @@ class CombadgeService : Service() {
     private fun scheduleSessionTimeout(token: CombadgeController.SessionToken) {
         cancelSessionTimeout()
         val timeout = Runnable {
-            if (controller.stopSession(token)) {
-                applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
+            if (!sessionCleanupOwner.owns(token)) {
+                return@Runnable
             }
+            controller.stopSession(token)
+            finishOwnedSession(token)
         }
         sessionTimeout = timeout
         mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
+    }
+
+    private fun finishOwnedSession(token: CombadgeController.SessionToken) {
+        sessionCleanupOwner.finishIfOwned(token) {
+            cancelSessionTimeout()
+            applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
+        }
     }
 
     private fun persistentNotification(): Notification {
@@ -176,7 +195,6 @@ class CombadgeService : Service() {
         const val ACTION_INTERRUPT = "it.x8k.voya.action.INTERRUPT"
         const val ACTION_STOP = "it.x8k.voya.action.STOP"
         private const val NOTIFICATION_ID = 1001
-        private const val ALERT_TO_WINDOW_MS = 500L
         private const val SESSION_TIMEOUT_MS = 60_000L
         private const val AUDIO_OWNER = "combadge-service"
 

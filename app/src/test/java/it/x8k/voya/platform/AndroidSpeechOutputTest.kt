@@ -114,6 +114,199 @@ class AndroidSpeechOutputTest {
         assertTrue(finished)
     }
 
+    @Test
+    fun ownedFenceIsCheckedWhenInitialPostRuns() {
+        var fence = true
+        var result: SpeechResult? = null
+        speakOwned(Any(), { fence }, "Ciao", {}, { result = it })
+        fence = false
+
+        looper.idle()
+
+        assertEquals(SpeechResult.STOPPED, result)
+        assertNull(ShadowTextToSpeech.getLastTextToSpeechInstance())
+    }
+
+    @Test
+    fun ownedFenceIsCheckedAfterEngineReadyWait() {
+        var fence = true
+        var result: SpeechResult? = null
+        speakOwned(Any(), { fence }, "Ciao", {}, { result = it })
+        looper.idle()
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+        fence = false
+
+        initializeEngine()
+
+        assertEquals(SpeechResult.STOPPED, result)
+        assertTrue(shadowOf(engine).spokenTextList.isEmpty())
+    }
+
+    @Test
+    fun staleOwnedOnStartIsSuppressed() {
+        var fence = true
+        var starts = 0
+        speakOwned(Any(), { fence }, "Ciao", { starts += 1 }, {})
+        looper.idle()
+        initializeEngine()
+        fence = false
+
+        listener().onStart("voya-command-1")
+        looper.idle()
+
+        assertEquals(0, starts)
+    }
+
+    @Test
+    fun naturalDoneAfterOwnedFenceLossBecomesStopped() {
+        var fence = true
+        var result: SpeechResult? = null
+        speakOwned(Any(), { fence }, "Ciao", {}, { result = it })
+        looper.idle()
+        initializeEngine()
+        fence = false
+
+        listener().onDone("voya-command-1")
+        looper.idle()
+
+        assertEquals(SpeechResult.STOPPED, result)
+    }
+
+    @Test
+    fun naturalErrorAfterOwnedFenceLossBecomesStopped() {
+        var fence = true
+        var result: SpeechResult? = null
+        speakOwned(Any(), { fence }, "Ciao", {}, { result = it })
+        looper.idle()
+        initializeEngine()
+        fence = false
+
+        listener().onError("voya-command-1", TextToSpeech.ERROR)
+        looper.idle()
+
+        assertEquals(SpeechResult.STOPPED, result)
+    }
+
+    @Test
+    fun mismatchedOwnedStopCannotStopActiveB() {
+        val ownerA = EqualOwner("same")
+        val ownerB = EqualOwner("same")
+        var resultB: SpeechResult? = null
+        var startsB = 0
+        speakOwned(ownerB, { true }, "B", { startsB += 1 }, { resultB = it })
+        looper.idle()
+        initializeEngine()
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+
+        output.stopOwned(ownerA)
+        looper.idle()
+
+        assertNull(resultB)
+        assertTrue(!shadowOf(engine).isStopped)
+        listener().onStart("voya-command-1")
+        looper.idle()
+        assertEquals(1, startsB)
+        listener().onDone("voya-command-1")
+        looper.idle()
+        assertEquals(SpeechResult.DONE, resultB)
+    }
+
+    @Test
+    fun mismatchedOwnedStopCannotRemovePendingB() {
+        val ownerA = Any()
+        val ownerB = Any()
+        var resultB: SpeechResult? = null
+        speakOwned(ownerB, { true }, "B", {}, { resultB = it })
+        looper.idle()
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+
+        output.stopOwned(ownerA)
+        looper.idle()
+
+        assertNull(resultB)
+        initializeEngine()
+        assertEquals(listOf("B"), shadowOf(engine).spokenTextList)
+        listener().onDone("voya-command-1")
+        looper.idle()
+        assertEquals(SpeechResult.DONE, resultB)
+    }
+
+    @Test
+    fun matchingOwnedStopStopsActiveRequest() {
+        val owner = Any()
+        var result: SpeechResult? = null
+        speakOwned(owner, { true }, "Ciao", {}, { result = it })
+        looper.idle()
+        initializeEngine()
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+
+        output.stopOwned(owner)
+        looper.idle()
+
+        assertEquals(SpeechResult.STOPPED, result)
+        assertTrue(shadowOf(engine).isStopped)
+        listener().onDone("voya-command-1")
+        looper.idle()
+        assertEquals(SpeechResult.STOPPED, result)
+    }
+
+    @Test
+    fun matchingOwnedStopRemovesPendingRequest() {
+        val owner = Any()
+        var result: SpeechResult? = null
+        speakOwned(owner, { true }, "Ciao", {}, { result = it })
+        looper.idle()
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+
+        output.stopOwned(owner)
+        looper.idle()
+        initializeEngine()
+
+        assertEquals(SpeechResult.STOPPED, result)
+        assertTrue(shadowOf(engine).spokenTextList.isEmpty())
+    }
+
+    @Test
+    fun newOwnedSpeakStillReplacesActiveUtteranceGlobally() {
+        val ownerA = Any()
+        val ownerB = Any()
+        var resultA: SpeechResult? = null
+        var resultB: SpeechResult? = null
+        speakOwned(ownerA, { true }, "uno", {}, { resultA = it })
+        looper.idle()
+        initializeEngine()
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+
+        speakOwned(ownerB, { true }, "due", {}, { resultB = it })
+        looper.idle()
+
+        assertEquals(SpeechResult.STOPPED, resultA)
+        assertEquals(listOf("uno", "due"), shadowOf(engine).spokenTextList)
+        listener().onDone("voya-command-2")
+        looper.idle()
+        assertEquals(SpeechResult.DONE, resultB)
+    }
+
+    @Test
+    fun preSanitizedOwnedTextIsNotSanitizedAgain() {
+        output.speakSanitizedOwned(Any(), { true }, "# heading", {}, {})
+        looper.idle()
+        initializeEngine()
+
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+        assertEquals(listOf("# heading"), shadowOf(engine).spokenTextList)
+    }
+
+    private fun speakOwned(
+        owner: Any,
+        fence: () -> Boolean,
+        text: String,
+        onStart: () -> Unit,
+        onComplete: (SpeechResult) -> Unit,
+    ) {
+        output.speakOwned(owner, fence, text, onStart, onComplete)
+    }
+
     private fun startChecked(text: String, onComplete: (SpeechResult) -> Unit) {
         output.speakChecked(text, onStart = {}, onComplete = onComplete)
         looper.idle()
@@ -130,4 +323,6 @@ class AndroidSpeechOutputTest {
 
     private fun listener(): UtteranceProgressListener =
         progressListener ?: error("TTS listener non inizializzato")
+
+    private data class EqualOwner(val value: String)
 }

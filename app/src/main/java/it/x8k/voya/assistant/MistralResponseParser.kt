@@ -1,6 +1,5 @@
 package it.x8k.voya.assistant
 
-import it.x8k.voya.core.AssistantContext
 import it.x8k.voya.core.AssistantDirective
 import it.x8k.voya.core.AssistantException
 import it.x8k.voya.core.PhoneNumber
@@ -14,7 +13,6 @@ internal class InvalidToolDirectiveException(
 
 internal fun parseMistralResponse(
     payload: String,
-    context: AssistantContext = AssistantContext(hasPendingNotification = false),
     allowTools: Boolean = true,
 ): AssistantDirective {
     val root = try {
@@ -44,15 +42,6 @@ internal fun parseMistralResponse(
             else -> JSONObject()
         }
         return when (name) {
-            "read_latest_notification" -> {
-                if (!context.allowNotificationRead || !context.hasPendingNotification) {
-                    throw AssistantException(
-                        "Notification reading is outside the interaction window",
-                        "Per leggere la notifica, premi il pulsante entro 4 secondi dal segnale.",
-                    )
-                }
-                AssistantDirective.ReadLatestNotification
-            }
             "dial_phone" -> AssistantDirective.DialPhone(arguments.phoneNumber("dial_phone"))
             "open_signal_chat" -> AssistantDirective.OpenSignalChat(arguments.signalPhoneNumber())
             else -> throw AssistantException("Unsupported Mistral tool: $name")

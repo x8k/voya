@@ -53,7 +53,7 @@ class MistralAssistantGatewayTest {
         val command = "chiama +39 333 123 4567"
         val directive = gateway.interpret(
             command,
-            AssistantContext(hasPendingNotification = true),
+            AssistantContext(),
         )
 
         assertEquals(AssistantDirective.DialPhone("+393331234567"), directive)
@@ -71,53 +71,42 @@ class MistralAssistantGatewayTest {
         val userContent = json.getJSONArray("messages").getJSONObject(1).getString("content")
         val context = JSONObject(userContent)
         assertEquals(command, context.getString("command"))
-        assertEquals(true, context.getBoolean("has_pending_notification"))
-        assertEquals(false, context.getBoolean("allow_notification_read"))
+        assertFalse(context.has("has_pending_notification"))
+        assertFalse(context.has("allow_notification_read"))
         assertEquals("it-IT", context.getString("locale"))
-        assertFalse(userContent.contains("notification_text"))
+        assertFalse(systemContent.contains("read_latest_notification"))
+        assertFalse(requestBody.contains("notification_text"))
+        assertFalse(requestBody.contains("Private notification body"))
     }
 
     @Test
-    fun readToolIsOfferedOnlyInsideNotificationWindow() {
-        val allowed = JSONObject(
+    fun requestNeverOffersNotificationToolOrFlags() {
+        val request = JSONObject(
             buildMistralRequest(
                 "leggi",
-                AssistantContext(hasPendingNotification = true, allowNotificationRead = true),
-                MistralSettings.DEFAULT_MODEL_ID,
-            ),
-        )
-        val denied = JSONObject(
-            buildMistralRequest(
-                "leggi",
-                AssistantContext(hasPendingNotification = true),
+                AssistantContext(),
                 MistralSettings.DEFAULT_MODEL_ID,
             ),
         )
 
-        assertEquals(3, allowed.getJSONArray("tools").length())
-        assertEquals(2, denied.getJSONArray("tools").length())
-        val allowedContext = JSONObject(
-            allowed.getJSONArray("messages").getJSONObject(1).getString("content"),
-        )
-        assertEquals(true, allowedContext.getBoolean("allow_notification_read"))
-    }
-
-    @Test
-    fun parsesReadAndSpeechDirectives() {
-        val readFunction = JSONObject()
-            .put("name", "read_latest_notification")
-            .put("arguments", "{}")
-        val readMessage = JSONObject().put(
-            "tool_calls",
-            JSONArray().put(JSONObject().put("function", readFunction)),
-        )
+        val tools = request.getJSONArray("tools")
+        assertEquals(2, tools.length())
         assertEquals(
-            AssistantDirective.ReadLatestNotification,
-            parseMistralResponse(
-                mistralResponse(readMessage).toString(),
-                AssistantContext(hasPendingNotification = true, allowNotificationRead = true),
-            ),
+            setOf("dial_phone", "open_signal_chat"),
+            (0 until tools.length()).map {
+                tools.getJSONObject(it).getJSONObject("function").getString("name")
+            }.toSet(),
         )
+        val context = JSONObject(
+            request.getJSONArray("messages").getJSONObject(1).getString("content"),
+        )
+        assertFalse(context.has("has_pending_notification"))
+        assertFalse(context.has("allow_notification_read"))
+        assertFalse(request.toString().contains("read_latest_notification"))
+    }
+
+    @Test
+    fun parsesSpeechDirectives() {
         assertEquals(
             AssistantDirective.Speak("Fatto"),
             parseMistralResponse(mistralResponse(JSONObject().put("content", "Fatto")).toString()),
@@ -140,7 +129,7 @@ class MistralAssistantGatewayTest {
     }
 
     @Test
-    fun rejectsReadOutsideWindowAndInvalidDirectives() {
+    fun rejectsLegacyReadToolAndInvalidDirectives() {
         val readFunction = JSONObject()
             .put("name", "read_latest_notification")
             .put("arguments", "{}")
@@ -149,10 +138,7 @@ class MistralAssistantGatewayTest {
             JSONArray().put(JSONObject().put("function", readFunction)),
         )
         assertThrows(AssistantException::class.java) {
-            parseMistralResponse(
-                mistralResponse(readMessage).toString(),
-                AssistantContext(hasPendingNotification = true),
-            )
+            parseMistralResponse(mistralResponse(readMessage).toString())
         }
         val invalidNumber = JSONObject()
             .put("name", "dial_phone")
@@ -218,7 +204,7 @@ class MistralAssistantGatewayTest {
 
         val directive = gateway.interpret(
             "Che tempo fa a Milano",
-            AssistantContext(hasPendingNotification = false),
+            AssistantContext(),
         )
 
         assertEquals(AssistantDirective.Speak("Non ho accesso ai dati meteo."), directive)
@@ -257,7 +243,7 @@ class MistralAssistantGatewayTest {
 
         val directive = gateway.interpret(
             "chiama",
-            AssistantContext(hasPendingNotification = false),
+            AssistantContext(),
         )
 
         assertEquals(AssistantDirective.Speak("Quale numero vuoi chiamare?"), directive)
@@ -284,7 +270,7 @@ class MistralAssistantGatewayTest {
         val error = assertThrows(AssistantException::class.java) {
             gateway.interpret(
                 "Che tempo fa a Milano",
-                AssistantContext(hasPendingNotification = false),
+                AssistantContext(),
             )
         }
 
@@ -322,7 +308,7 @@ class MistralAssistantGatewayTest {
 
         val directive = gateway.interpret(
             "Che tempo fa a Milano",
-            AssistantContext(hasPendingNotification = false),
+            AssistantContext(),
         )
 
         assertEquals(AssistantDirective.Speak("Non ho capito il numero."), directive)
@@ -359,7 +345,7 @@ class MistralAssistantGatewayTest {
 
         val directive = gateway.interpret(
             "apri Signal 02 1234 5678",
-            AssistantContext(hasPendingNotification = false),
+            AssistantContext(),
         )
 
         assertEquals(AssistantDirective.Speak("Serve un numero internazionale."), directive)
@@ -390,7 +376,7 @@ class MistralAssistantGatewayTest {
         val error = assertThrows(AssistantException::class.java) {
             gateway.interpret(
                 "Che tempo fa a Milano",
-                AssistantContext(hasPendingNotification = false),
+                AssistantContext(),
             )
         }
 
@@ -399,7 +385,7 @@ class MistralAssistantGatewayTest {
     }
 
     @Test
-    fun notificationErrorDoesNotTriggerFallback() {
+    fun legacyNotificationToolIsRejectedWithoutFallback() {
         var calls = 0
         val currentServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server = currentServer
@@ -425,12 +411,12 @@ class MistralAssistantGatewayTest {
         val error = assertThrows(AssistantException::class.java) {
             gateway.interpret(
                 "leggi la notifica",
-                AssistantContext(hasPendingNotification = false),
+                AssistantContext(),
             )
         }
 
         assertEquals(1, calls)
-        assertTrue(error.userMessage.orEmpty().contains("4 secondi"))
+        assertTrue(error.message.orEmpty().contains("Unsupported Mistral tool"))
     }
 
     @Test
@@ -469,7 +455,7 @@ class MistralAssistantGatewayTest {
         )
 
         val error = assertThrows(AssistantException::class.java) {
-            gateway.interpret("ciao", AssistantContext(hasPendingNotification = false))
+            gateway.interpret("ciao", AssistantContext())
         }
 
         assertTrue(error.userMessage.orEmpty().contains("Chiave Mistral"))

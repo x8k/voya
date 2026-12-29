@@ -16,7 +16,7 @@ class MistralAssistantGateway(
         val request = buildMistralRequest(command, context, model)
         val response = MistralHttp.request(endpoint, apiKey, body = request)
         val directive = try {
-            parseMistralResponse(response, context)
+            parseMistralResponse(response)
         } catch (_: InvalidToolDirectiveException) {
             return interpretWithoutTools(command, context)
         }
@@ -33,6 +33,6 @@ class MistralAssistantGateway(
     ): AssistantDirective {
         val request = buildMistralTextRequest(command, context, model)
         val response = MistralHttp.request(endpoint, apiKey, body = request)
-        return parseMistralResponse(response, context, allowTools = false)
+        return parseMistralResponse(response, allowTools = false)
     }
 }

@@ -1,9 +1,7 @@
 package it.x8k.voya.core
 
 data class AssistantContext(
-    val hasPendingNotification: Boolean,
     val locale: String = "it-IT",
-    val allowNotificationRead: Boolean = false,
 )
 
 fun interface AssistantGateway {

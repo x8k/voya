@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
@@ -15,46 +17,58 @@ import android.widget.TextView
 import it.x8k.voya.combadge.CombadgeService
 import it.x8k.voya.core.CombadgeController
 import it.x8k.voya.core.IncomingNotification
+import it.x8k.voya.core.NotificationEvent
+import it.x8k.voya.core.SessionCleanupOwner
+import it.x8k.voya.core.StoredNotification
 import it.x8k.voya.platform.AndroidSpeechInput
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioOwner = "main-activity-${System.identityHashCode(this)}"
     private lateinit var container: AppContainer
     private lateinit var speechInput: AndroidSpeechInput
     private lateinit var controller: CombadgeController
     private lateinit var ioExecutor: ExecutorService
+    private lateinit var notificationExecutor: ExecutorService
     private lateinit var statusText: TextView
     private lateinit var configurationStatusText: TextView
     private lateinit var latestText: TextView
     private lateinit var combadgeButton: Button
     private lateinit var commandInput: EditText
-    private lateinit var notificationListener: (IncomingNotification) -> Unit
+    private lateinit var notificationListener: (NotificationEvent) -> Unit
     private var pendingPermissionAction: (() -> Unit)? = null
     private var audioTimeout: Runnable? = null
+    private val sessionCleanupOwner = SessionCleanupOwner()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         container = (application as VoyaApplication).container
         speechInput = AndroidSpeechInput(this)
         ioExecutor = Executors.newSingleThreadExecutor()
+        notificationExecutor = Executors.newSingleThreadExecutor()
         val mainExecutor = Executor { command -> runOnUiThread(command) }
         controller = CombadgeController(
             speechInput = speechInput,
             gatewayProvider = container.gatewayProvider,
             directiveHandlerFactory = container.directiveHandlerFactory,
+            notificationProcessorFactory = container.notificationProcessorFactory,
             speechOutput = container.speechOutput,
             store = container.store,
-            notificationWindow = container.notificationWindow,
             ioExecutor = ioExecutor,
+            notificationExecutor = notificationExecutor,
             callbackExecutor = mainExecutor,
+            terminalSessionListener = { token ->
+                mainHandler.post { finishOwnedSession(token) }
+            },
         )
-        notificationListener = { notification ->
-            runOnUiThread { showLatest(notification) }
+        notificationListener = {
+            runOnUiThread { refreshNotifications() }
         }
-        container.dispatcher.addListener(notificationListener)
         buildContent()
+        container.dispatcher.addListener(notificationListener)
     }
 
     override fun onResume() {
@@ -63,18 +77,20 @@ class MainActivity : Activity() {
             if (CombadgeService.isRunning) R.string.deactivate_combadge else R.string.activate_combadge,
         )
         updateConfigurationStatus()
-        container.store.latest()?.let { showLatest(it.notification) }
+        refreshNotifications()
     }
 
     override fun onDestroy() {
+        sessionCleanupOwner.clear()
         container.dispatcher.removeListener(notificationListener)
         if (::combadgeButton.isInitialized) {
             cancelAudioTimeout()
         }
-        container.bluetoothAudioRouter.release(AUDIO_OWNER)
+        container.bluetoothAudioRouter.release(audioOwner)
         controller.stop()
         speechInput.close()
         ioExecutor.shutdownNow()
+        notificationExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -168,10 +184,13 @@ class MainActivity : Activity() {
                             .setAction(CombadgeService.ACTION_LISTEN),
                     )
                 } else {
-                    container.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    val token = controller.onCombadgePressed() ?: controller.currentSessionToken()
+                    container.bluetoothAudioRouter.acquire(audioOwner)
+                    val token = controller.onCombadgePressed()
+                    sessionCleanupOwner.replace(token)
                     if (token != null) {
                         scheduleAudioTimeout(token)
+                    } else {
+                        container.bluetoothAudioRouter.release(audioOwner)
                     }
                 }
                 statusText.text = getString(R.string.listening_started)
@@ -193,16 +212,20 @@ class MainActivity : Activity() {
             if (command.isEmpty()) {
                 statusText.text = getString(R.string.command_empty)
             } else {
-                cancelAudioTimeout()
-                container.bluetoothAudioRouter.release(AUDIO_OWNER)
-                controller.onTranscript(command)
-                statusText.text = getString(R.string.command_sent)
+                val token = controller.onTranscript(command)
+                if (token != null) {
+                    sessionCleanupOwner.clear()
+                    cancelAudioTimeout()
+                    container.bluetoothAudioRouter.release(audioOwner)
+                    statusText.text = getString(R.string.command_sent)
+                }
             }
         })
         layout.addView(actionButton(R.string.stop_speaking) {
+            sessionCleanupOwner.clear()
             controller.interrupt()
             cancelAudioTimeout()
-            container.bluetoothAudioRouter.release(AUDIO_OWNER)
+            container.bluetoothAudioRouter.release(audioOwner)
             statusText.text = getString(R.string.speaking_stopped)
         }.apply { id = R.id.stop_speaking_button })
         setContentView(ScrollView(this).apply {
@@ -219,12 +242,21 @@ class MainActivity : Activity() {
     private fun scheduleAudioTimeout(token: CombadgeController.SessionToken) {
         cancelAudioTimeout()
         val timeout = Runnable {
-            if (controller.isCurrentSession(token)) {
-                container.bluetoothAudioRouter.release(AUDIO_OWNER)
+            if (!sessionCleanupOwner.owns(token)) {
+                return@Runnable
             }
+            controller.stopSession(token)
+            finishOwnedSession(token)
         }
         audioTimeout = timeout
         combadgeButton.postDelayed(timeout, SESSION_TIMEOUT_MS)
+    }
+
+    private fun finishOwnedSession(token: CombadgeController.SessionToken) {
+        sessionCleanupOwner.finishIfOwned(token) {
+            cancelAudioTimeout()
+            container.bluetoothAudioRouter.release(audioOwner)
+        }
     }
 
     private fun actionButton(label: Int, action: () -> Unit): Button = Button(this).apply {
@@ -232,11 +264,22 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }
 
-    private fun showLatest(notification: IncomingNotification) {
-        val read = container.store.latest()?.read == true
-        val source = notification.title.ifBlank { notification.packageName }
+    private fun refreshNotifications() {
+        val latest = container.store.latest()
+        if (latest == null) {
+            latestText.text = getString(R.string.no_notifications)
+            return
+        }
+        showLatest(latest)
+    }
+
+    private fun showLatest(stored: StoredNotification) {
+        val notification = stored.notification
+        val source = notification.title.ifBlank {
+            notification.appLabel.ifBlank { notification.packageName }
+        }
         val state = getString(
-            if (read) R.string.notification_read_state else R.string.notification_unread_state,
+            if (stored.read) R.string.notification_read_state else R.string.notification_unread_state,
         )
         latestText.text = getString(
             R.string.latest_notification_format,
@@ -288,7 +331,6 @@ class MainActivity : Activity() {
 
     private companion object {
         const val PERMISSIONS_REQUEST = 42
-        const val AUDIO_OWNER = "main-activity"
         const val SESSION_TIMEOUT_MS = 60_000L
     }
 }
