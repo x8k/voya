@@ -18,10 +18,7 @@ class NotificationSpeechFormatter {
                 checkSpeechProcessingFence(fence)
                 val notification = stored.notification
                 val formatted = chunks(
-                    listOf(notification.appLabel, notification.title)
-                        .filter(String::isNotBlank)
-                        .distinct()
-                        .joinToString(". "),
+                    listOf(notification.appLabel, notification.title),
                     fence,
                 )
                 if (!formatted.contentComplete) {
@@ -36,26 +33,34 @@ class NotificationSpeechFormatter {
         notification: IncomingNotification,
         fence: () -> Boolean = { true },
     ): FormattedNotificationSpeech = chunks(
-        listOf(notification.appLabel, notification.title, notification.text)
-            .filter(String::isNotBlank)
-            .distinct()
-            .joinToString(". "),
+        listOf(notification.appLabel, notification.title, notification.text),
         fence,
     )
 
     private fun chunks(
-        rawText: String,
+        fields: List<String>,
         fence: () -> Boolean,
     ): FormattedNotificationSpeech {
         checkSpeechProcessingFence(fence)
-        val sanitized = SpeechTextSanitizer.sanitizeFullDetailed(rawText, fence)
-        if (!sanitized.contentComplete) {
+        val sanitizedFields = mutableListOf<String>()
+        for (field in fields.filter(String::isNotBlank).distinct()) {
+            if (!field.hasValidSurrogatePairs(fence)) {
+                return FormattedNotificationSpeech(emptyList(), contentComplete = false)
+            }
+            val sanitized = SpeechTextSanitizer.sanitizeFullDetailed(field, fence)
+            if (!sanitized.contentComplete || !sanitized.text.hasValidSurrogatePairs(fence)) {
+                return FormattedNotificationSpeech(emptyList(), contentComplete = false)
+            }
+            sanitizedFields += sanitized.text
+        }
+        val sanitizedText = sanitizedFields.joinToString(". ").trim()
+        if (sanitizedText.isEmpty() ||
+            !sanitizedText.hasValidSurrogatePairs(fence) ||
+            !sanitizedText.hasSpeakableContent(fence)
+        ) {
             return FormattedNotificationSpeech(emptyList(), contentComplete = false)
         }
-        if (sanitized.text.isEmpty()) {
-            return FormattedNotificationSpeech(emptyList())
-        }
-        val pieces = sanitized.text
+        val pieces = sanitizedText
             .split(Regex("(?<=[.!?])\\s+"))
             .filter(String::isNotBlank)
             .flatMap { piece -> splitLongPiece(piece, fence) }
@@ -101,8 +106,12 @@ class NotificationSpeechFormatter {
                 var start = 0
                 while (word.length - start > MAX_UTTERANCE_CHARS) {
                     checkSpeechProcessingFence(fence)
-                    result += word.substring(start, start + MAX_UTTERANCE_CHARS)
-                    start += MAX_UTTERANCE_CHARS
+                    var end = start + MAX_UTTERANCE_CHARS
+                    if (Character.isHighSurrogate(word[end - 1])) {
+                        end -= 1
+                    }
+                    result += word.substring(start, end)
+                    start = end
                 }
                 current = word.substring(start)
             } else if (current.isEmpty()) {
@@ -120,7 +129,47 @@ class NotificationSpeechFormatter {
         return result
     }
 
+    private fun String.hasValidSurrogatePairs(fence: () -> Boolean): Boolean {
+        var index = 0
+        while (index < length) {
+            if (index % FENCE_CHECK_INTERVAL == 0) {
+                checkSpeechProcessingFence(fence)
+            }
+            when {
+                Character.isHighSurrogate(this[index]) -> {
+                    if (index + 1 >= length || !Character.isLowSurrogate(this[index + 1])) {
+                        return false
+                    }
+                    index += 2
+                }
+                Character.isLowSurrogate(this[index]) -> return false
+                else -> index += 1
+            }
+        }
+        return true
+    }
+
+    private fun String.hasSpeakableContent(fence: () -> Boolean): Boolean {
+        var index = 0
+        while (index < length) {
+            if (index % FENCE_CHECK_INTERVAL == 0) {
+                checkSpeechProcessingFence(fence)
+            }
+            val codePoint = codePointAt(index)
+            val type = Character.getType(codePoint)
+            if (Character.isLetterOrDigit(codePoint) ||
+                type == Character.LETTER_NUMBER.toInt() ||
+                type == Character.OTHER_NUMBER.toInt()
+            ) {
+                return true
+            }
+            index += Character.charCount(codePoint)
+        }
+        return false
+    }
+
     private companion object {
+        const val FENCE_CHECK_INTERVAL = 4_096
         const val MAX_SUMMARIES = 3
         const val MAX_SENTENCES_PER_UTTERANCE = 2
         const val MAX_UTTERANCE_CHARS = SpeechTextSanitizer.MAX_SPOKEN_CHARS - 1

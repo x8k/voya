@@ -123,7 +123,7 @@ class LocalNotificationCommandProcessor(
         fence: () -> Boolean,
     ): NotificationSpeechPlan {
         val formatted = formatter.summaries(notifications, fence)
-        return if (formatted.contentComplete) {
+        return if (formatted.contentComplete && formatted.utterances.isNotEmpty()) {
             NotificationSpeechPlan(formatted.utterances)
         } else {
             unreadableTerminalPlan()
@@ -136,9 +136,7 @@ class LocalNotificationCommandProcessor(
     ): NotificationSpeechPlan {
         val formatted = formatter.content(match.stored.notification, fence)
         return when {
-            !formatted.contentComplete -> unreadableTerminalPlan()
-            formatted.utterances.isEmpty() ->
-                NotificationSpeechPlan(listOf(UNREADABLE_MESSAGE))
+            !formatted.contentComplete || formatted.utterances.isEmpty() -> unreadableTerminalPlan()
             else -> NotificationSpeechPlan(
                 utterances = formatted.utterances,
                 match = match,
@@ -158,7 +156,6 @@ class LocalNotificationCommandProcessor(
 
     companion object {
         const val EMPTY_MESSAGE = "Non ci sono notifiche attive."
-        const val UNREADABLE_MESSAGE = "Il contenuto della notifica non è leggibile."
         const val UNREADABLE_TERMINAL_MESSAGE =
             "Il contenuto della notifica non è leggibile. Premi il pulsante e riprova."
         const val TERMINAL_MESSAGE =

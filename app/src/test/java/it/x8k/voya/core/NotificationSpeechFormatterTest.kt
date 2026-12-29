@@ -97,7 +97,7 @@ class NotificationSpeechFormatterTest {
 
     @Test(timeout = 10_000)
     fun unmatchedLongContentChunksInLinearTime() {
-        val raw = "[".repeat(1_000_000)
+        val raw = "A" + "[".repeat(1_000_000)
         val notification = IncomingNotification(
             id = "id",
             packageName = "pkg",
@@ -132,7 +132,132 @@ class NotificationSpeechFormatterTest {
     }
 
     @Test
-    fun emptySpeakableContentProducesNoUtterances() {
+    fun supplementaryCodePointsAreNeverSplitAcrossChunks() {
+        val text = String(Character.toChars(0x10400)).repeat(140)
+        val notification = IncomingNotification(
+            id = "id",
+            packageName = "pkg",
+            appLabel = "",
+            title = "",
+            text = text,
+            postedAt = 1L,
+        )
+
+        val result = formatter.content(notification)
+
+        assertTrue(result.contentComplete)
+        assertEquals(listOf(278, 2), result.utterances.map(String::length))
+        assertEquals(text, result.utterances.joinToString(""))
+    }
+
+    @Test
+    fun unpairedSurrogatesProduceNoSpeakableChunks() {
+        listOf("\uD801", "\uDC00", "A\uD801B").forEach { text ->
+            val notification = IncomingNotification(
+                id = "id",
+                packageName = "pkg",
+                appLabel = "",
+                title = "",
+                text = text,
+                postedAt = 1L,
+            )
+
+            val result = formatter.content(notification)
+
+            assertFalse(result.contentComplete)
+            assertTrue(result.utterances.isEmpty())
+        }
+    }
+
+    @Test
+    fun markupCannotFormAcrossFieldBoundaries() {
+        val notification = IncomingNotification(
+            id = "id",
+            packageName = "example.app",
+            appLabel = "A",
+            title = "<",
+            text = "B>",
+            postedAt = 1L,
+        )
+
+        val result = formatter.content(notification)
+
+        assertTrue(result.contentComplete)
+        assertEquals("A. <. B>", result.utterances.joinToString(" "))
+    }
+
+    @Test
+    fun unicodeNumericCategoriesAreSpeakable() {
+        listOf("²", "Ⅳ").forEach { value ->
+            val notification = IncomingNotification(
+                id = "id",
+                packageName = "example.app",
+                appLabel = value,
+                title = "",
+                text = value,
+                postedAt = 1L,
+            )
+
+            val result = formatter.content(notification)
+
+            assertTrue(result.contentComplete)
+            assertEquals(listOf(value), result.utterances)
+        }
+    }
+
+    @Test
+    fun malformedMarkupIsRejectedBeforeSanitization() {
+        val notification = IncomingNotification(
+            id = "id",
+            packageName = "example.app",
+            appLabel = "A",
+            title = "",
+            text = "<\uD801>",
+            postedAt = 1L,
+        )
+
+        val result = formatter.content(notification)
+
+        assertFalse(result.contentComplete)
+        assertTrue(result.utterances.isEmpty())
+    }
+
+    @Test
+    fun separatorOnlyContentIsIncomplete() {
+        val notification = IncomingNotification(
+            id = "id",
+            packageName = "example.app",
+            appLabel = "**",
+            title = "✅",
+            text = ":)",
+            postedAt = 1L,
+        )
+
+        val result = formatter.content(notification)
+
+        assertFalse(result.contentComplete)
+        assertTrue(result.utterances.isEmpty())
+    }
+
+    @Test
+    fun emptyAfterDistinctAndCleanupIsIncomplete() {
+        val notification = IncomingNotification(
+            id = "id",
+            packageName = "example.app",
+            appLabel = "✅",
+            title = "",
+            text = "✅",
+            postedAt = 1L,
+        )
+
+        val result = formatter.content(notification)
+
+        assertFalse(result.contentComplete)
+        assertTrue(result.utterances.isEmpty())
+    }
+
+    @Test
+    fun emptySpeakableContentIsIncomplete() {
         val notification = IncomingNotification(
             id = "id",
             packageName = "pkg",
@@ -142,6 +267,9 @@ class NotificationSpeechFormatterTest {
             postedAt = 1L,
         )
 
-        assertTrue(formatter.content(notification).utterances.isEmpty())
+        val result = formatter.content(notification)
+
+        assertFalse(result.contentComplete)
+        assertTrue(result.utterances.isEmpty())
     }
 }

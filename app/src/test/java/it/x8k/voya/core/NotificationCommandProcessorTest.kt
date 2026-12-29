@@ -146,6 +146,88 @@ class NotificationCommandProcessorTest {
     }
 
     @Test
+    fun crossFieldMarkupCannotDeleteContentOrMarkEarly() {
+        store.save(notification("id", appLabel = "A", title = "<", text = "B>"))
+
+        val plan = processor.readNotification("example app")
+
+        assertFalse(plan.requireFreshPtt)
+        assertTrue(plan.match != null)
+        assertEquals("A. <. B>", plan.utterances.joinToString(" "))
+        processor.execute(plan, markRead = store::markRead)
+        plan.utterances.forEachIndexed { index, _ ->
+            if (index < plan.utterances.lastIndex) {
+                assertFalse(store.latest()?.read == true)
+            }
+            output.completeLast(SpeechResult.DONE)
+        }
+
+        assertTrue(store.latest()?.read == true)
+        assertEquals(1, readEvents.size)
+    }
+
+    @Test
+    fun unicodeNumericCategoriesCanBeReadAndMarked() {
+        listOf("²", "Ⅳ").forEach { value ->
+            val store = InMemoryPendingNotificationStore()
+            val output = FakeSpeechOutput()
+            val readEvents = mutableListOf<StoredNotification>()
+            val processor = LocalNotificationCommandProcessor(
+                store = store,
+                output = output,
+                onRead = readEvents::add,
+            )
+            store.save(notification("id", appLabel = value, title = "", text = value))
+
+            val plan = processor.readNotification("example app")
+
+            assertFalse(plan.requireFreshPtt)
+            assertTrue(plan.match != null)
+            assertEquals(listOf(value), plan.utterances)
+            processor.execute(plan, markRead = store::markRead)
+            output.completeLast(SpeechResult.DONE)
+
+            assertEquals(plan.utterances, output.texts())
+            assertTrue(store.latest()?.read == true)
+            assertEquals(1, readEvents.size)
+        }
+    }
+
+    @Test
+    fun lossyUniqueContentUsesTerminalFeedbackAndNeverMarksRead() {
+        listOf(
+            Triple("**", "✅", ":)"),
+            Triple("✅", "", "✅"),
+            Triple("A", "", "<\uD801>"),
+        ).forEach { (appLabel, title, text) ->
+            val store = InMemoryPendingNotificationStore()
+            val output = FakeSpeechOutput()
+            val readEvents = mutableListOf<StoredNotification>()
+            val processor = LocalNotificationCommandProcessor(
+                store = store,
+                output = output,
+                onRead = readEvents::add,
+            )
+            store.save(notification("id", appLabel = appLabel, title = title, text = text))
+
+            val plan = processor.readNotification("example app")
+
+            assertTrue(plan.requireFreshPtt)
+            assertEquals(null, plan.match)
+            assertEquals(
+                listOf(LocalNotificationCommandProcessor.UNREADABLE_TERMINAL_MESSAGE),
+                plan.utterances,
+            )
+            processor.execute(plan, markRead = store::markRead)
+            output.completeLast(SpeechResult.DONE)
+
+            assertEquals(plan.utterances, output.texts())
+            assertFalse(store.latest()?.read == true)
+            assertTrue(readEvents.isEmpty())
+        }
+    }
+
+    @Test
     fun missingAmbiguousAndInvalidQueriesRequireFreshPtt() {
         store.save(notification("first", appLabel = "Signal"))
         store.save(notification("second", appLabel = "Signal"))

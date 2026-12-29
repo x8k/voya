@@ -93,6 +93,10 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 - [ ] Una risposta Mistral con Markdown, asterischi, URL, emoji ed emoticon viene pronunciata senza leggere i marcatori; il testo resta conciso, con al massimo due frasi e 280 caratteri.
 - [ ] Durante il cleanup normale, il contenuto di una notifica conserva tutto il testo su più chunk da al massimo due frasi/279 caratteri ciascuno, senza troncamento complessivo e senza una seconda sanificazione durante il dispatch.
+- [ ] Caratteri supplementari validi attraversano i confini da 279 unità senza spezzare coppie surrogate né perdere testo; surrogate isolati, anche dentro markup che verrebbe rimosso, producono soltanto il feedback terminale di contenuto illeggibile, nuova PTT e nessun marking.
+- [ ] Una notifica i cui campi diventano vuoti o soli separatori dopo il cleanup, anche con corrispondenza package univoca, produce soltanto il feedback terminale senza barge-in; il `DONE` finale non la segna come letta.
+- [ ] Contenuto numerico Unicode come `²` e `Ⅳ` resta leggibile; la notifica viene segnata come letta soltanto dopo il `DONE` naturale finale.
+- [ ] Campi come app label `A`, titolo `<` e testo `B>` non formano markup attraverso i confini: tutto il contenuto sanificato, inclusa `B>`, viene pronunciato a chunk e il marking attende il `DONE` naturale finale.
 - [ ] Una notifica ostile con markup profondamente annidato o delimitatori non chiusi non causa ANR e caller, interrupt e nuova PTT restano reattivi durante la preparazione; se il cleanup esaurisce i limiti, viene pronunciato soltanto il messaggio generico di contenuto illeggibile, serve una nuova PTT, nessun chunk alterato viene letto e la notifica resta non letta.
 - [ ] Durante il TTS, dicendo “Computer” il parlato si ferma sia quando il riconoscimento restituisce un parziale sia quando restituisce soltanto il risultato finale.
 - [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando; prefissi diversi da `Computer` non attivano l'interruzione.

@@ -235,6 +235,79 @@ class CombadgeControllerNotificationTest {
         )
     }
 
+    @Test
+    fun lossyUniqueContentCannotBeSpokenAsCompleteOrMarkedRead() {
+        assertLossyContentTerminal("**", "✅", ":)")
+    }
+
+    @Test
+    fun emptyAfterCleanupUsesTheSameTerminalContract() {
+        assertLossyContentTerminal("✅", "", "✅")
+    }
+
+    @Test
+    fun unicodeNumericCategoriesCanBeReadAndMarked() {
+        listOf("²", "Ⅳ").forEach { value ->
+            store.save(notification("id", appLabel = value, title = "", text = value))
+            val initialRequestCount = speechOutput.requests.size
+
+            controller.onTranscript("leggimi la notifica di example app")
+
+            assertEquals(initialRequestCount + 1, speechOutput.requests.size)
+            assertEquals(value, speechOutput.spoken().last())
+            speechOutput.completeLast(SpeechResult.DONE)
+            assertTrue(store.latest()?.read == true)
+        }
+        assertEquals(0, providerCalls)
+        assertEquals(0, gatewayCalls)
+    }
+
+    private fun assertLossyContentTerminal(appLabel: String, title: String, text: String) {
+        store.save(notification("id", appLabel = appLabel, title = title, text = text))
+
+        controller.onTranscript("leggimi la notifica di example app")
+
+        assertEquals(
+            listOf(LocalNotificationCommandProcessor.UNREADABLE_TERMINAL_MESSAGE),
+            speechOutput.spoken(),
+        )
+        assertEquals(0, speechInput.bargeInStarts)
+        assertEquals(0, providerCalls)
+        assertEquals(0, gatewayCalls)
+        assertFalse(store.latest()?.read == true)
+        assertNotNull(controller.currentSessionToken())
+
+        speechOutput.completeLast(SpeechResult.DONE)
+
+        assertNull(controller.currentSessionToken())
+        assertFalse(store.latest()?.read == true)
+        assertEquals(
+            listOf(LocalNotificationCommandProcessor.UNREADABLE_TERMINAL_MESSAGE),
+            speechOutput.spoken(),
+        )
+    }
+
+    @Test
+    fun crossFieldMarkupCannotDeleteContentBeforeMarking() {
+        store.save(notification("id", appLabel = "A", title = "<", text = "B>"))
+        val expected = NotificationSpeechFormatter().content(store.latest()!!.notification).utterances
+        assertEquals("A. <. B>", expected.joinToString(" "))
+
+        controller.onTranscript("leggimi la notifica di example app")
+
+        expected.forEachIndexed { index, _ ->
+            assertEquals(index + 1, speechOutput.requests.size)
+            if (index < expected.lastIndex) {
+                assertFalse(store.latest()?.read == true)
+            }
+            speechOutput.completeLast(SpeechResult.DONE)
+        }
+        assertEquals(expected, speechOutput.spoken())
+        assertTrue(store.latest()?.read == true)
+        assertEquals(0, providerCalls)
+        assertEquals(0, gatewayCalls)
+    }
+
     @Test(timeout = 10_000)
     fun millionUnmatchedDelimitersFormatWithinTimeout() {
         val raw = "[".repeat(1_000_000)
