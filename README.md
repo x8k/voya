@@ -112,3 +112,7 @@ Riferimenti: [BluetoothHeadset](https://developer.android.com/reference/android/
 ## Architettura e collaudo
 
 Vedi [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e [`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md).
+
+## Tested with
+
+* STAR TREK™: The Next Generation Bluetooth® Communicator Badge with Chirp Sound Effect
