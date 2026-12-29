@@ -121,4 +121,4 @@ Vedi [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e [`docs/MANUAL_TESTS.md`](d
 
 Il codice e la documentazione originali di Voya sono distribuiti sotto **GNU General Public License, versione 3 only (GPL-3.0-only)**. Il testo completo è in [LICENSE](LICENSE). I componenti terzi mantengono le proprie licenze e i relativi notice in [NOTICE](NOTICE) e nella [documentazione delle licenze](docs/LICENSES.md).
 
-La GPLv3 è stata scelta perché Apache-2.0 è compatibile con GPLv3, ma non con GPLv2. Le dipendenze di test non sono incluse nell'APK. JUnit 4.13.2 usa EPL-1.0, che la FSF classifica come incompatibile con la GPL: resta un componente di test separato e non va redistribuito come parte di un'opera combinata GPL senza un'ulteriore verifica.
+La GPLv3 è stata scelta perché Apache-2.0 è compatibile con GPLv3, ma non con GPLv2. Le dipendenze di test non sono destinate all'APK. JUnit 4.13.2 usa EPL-1.0, che la FSF classifica come incompatibile con la GPL: la separazione dai test non elimina il problema per eventuali opere combinate o redistribuzioni, che richiedono una verifica separata.

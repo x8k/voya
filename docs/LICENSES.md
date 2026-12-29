@@ -28,7 +28,7 @@ testi quando necessari.
 | Android SDK Platform 37, Build Tools 36 e JDK 17 | Requisiti esterni | Build e installazione | Licenze delle rispettive distribuzioni | Non sono rilicenziati né inclusi come sorgenti Voya. Nessuna compatibilità GPL viene presunta per una loro redistribuzione. |
 
 In `app/build.gradle.kts` non risulta una dipendenza `implementation` o
-`api`: le tre dipendenze dichiate sono `testImplementation`. Il codice
+`api`: le tre dipendenze dichiarate sono `testImplementation`. Il codice
 principale importa `org.json` dalle API della piattaforma Android; l'artefatto
 `org.json:json:20261213` serve ai test JVM e non va confuso con quell'API di
 sistema.
@@ -37,18 +37,19 @@ sistema.
 
 Non è corretto affermare che tutto l'ambiente di build sia GPL-compatibile.
 JUnit 4.13.2 usa EPL-1.0, che la FSF classifica come incompatibile con la GPL.
-Il suo uso è confinato ai test e il suo artifact non viene pacchettato
-nell'APK. Una distribuzione che combini o includa JUnit in un'opera coperta
-dalla GPL richiede una verifica separata.
+La dipendenza diretta è dichiarata solo per i test e il suo artifact non è
+destinato all'APK. Questo non rende compatibili eventuali opere combinate:
+una distribuzione che combini o includa JUnit con codice coperto dalla GPL
+richiede una verifica separata.
 
 Android SDK e JDK sono prerequisiti esterni con termini propri. La sezione 4.1
-del Android SDK License Agreement afferma che Google non acquisisce diritti
+dell'Android SDK License Agreement afferma che Google non acquisisce diritti
 sulle applicazioni sviluppate con l'SDK; questo non trasforma l'SDK in software
 GPL né autorizza a rilicenziarlo.
 
 ## Verifica e limiti dell'audit
 
-Sono state controllate le dipendenze dirette dichiate, gli import dei sorgenti
+Sono state controllate le dipendenze dirette dichiarate, gli import dei sorgenti
 letti e i file di terzi presenti nel repository. Non è stata generata una
 scansione completa di tutti i transitivi né ispezionato l'APK finale. Prima di
 una distribuzione pubblica binaria vanno verificati il report delle dipendenze
