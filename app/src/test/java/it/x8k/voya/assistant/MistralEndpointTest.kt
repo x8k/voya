@@ -15,6 +15,26 @@ class MistralEndpointTest {
     }
 
     @Test
+    fun canonicalizesSchemeHostAndDefaultPortWithoutChangingPath() {
+        assertEquals(
+            "https://api.mistral.ai/v1/chat/completions",
+            MistralEndpoint.validate("  HTTPS://API.MISTRAL.AI:443/v1/chat/completions  "),
+        )
+        assertEquals(
+            "https://api.mistral.ai:8443/v1/chat/completions",
+            MistralEndpoint.validate("https://API.MISTRAL.AI:8443/v1/chat/completions"),
+        )
+        assertEquals(
+            "http://127.0.0.1/v1/chat/completions",
+            MistralEndpoint.validate("http://127.0.0.1:80/v1/chat/completions"),
+        )
+        assertEquals(
+            "http://[::1]:8080/v1/chat/completions",
+            MistralEndpoint.validate("http://[::1]:8080/v1/chat/completions"),
+        )
+    }
+
+    @Test
     fun acceptsHttpOnlyOnLoopback() {
         assertEquals(
             "http://127.0.0.1:8080/v1/chat/completions",
@@ -48,6 +68,21 @@ class MistralEndpointTest {
         )
         assertThrows(AssistantException::class.java) {
             MistralEndpoint.modelsEndpoint("https://api.mistral.ai/v1/other")
+        }
+    }
+
+    @Test
+    fun mapsChatEndpointToConversationsAndRejectsUnexpectedPaths() {
+        assertEquals(
+            "https://api.mistral.ai/v1/conversations",
+            MistralEndpoint.conversationsEndpoint("https://api.mistral.ai/v1/chat/completions"),
+        )
+        assertEquals(
+            "http://127.0.0.1:8080/v1/conversations",
+            MistralEndpoint.conversationsEndpoint("http://127.0.0.1:8080/v1/chat/completions"),
+        )
+        assertThrows(AssistantException::class.java) {
+            MistralEndpoint.conversationsEndpoint("https://api.mistral.ai/v1/other")
         }
     }
 }

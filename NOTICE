@@ -31,6 +31,30 @@ Android Gradle Plugin 9.5.3
   License: Apache License 2.0
   License text: licenses/Apache-2.0.txt
 
+OkHttp 4.12.0
+  Use: production HTTP transport
+  Project: https://square.github.io/okhttp/
+  License: Apache License 2.0
+  License text: licenses/Apache-2.0.txt
+
+Okio 3.6.0 (okio-jvm)
+  Use: production transitive dependency of OkHttp
+  Project: https://github.com/square/okio/
+  License: Apache License 2.0
+  License text: licenses/Apache-2.0.txt
+
+Kotlin Stdlib and Stdlib Common 2.2.10; JDK7/JDK8 extensions 1.9.10
+  Use: production runtime and transitive dependencies
+  Project: https://kotlinlang.org/
+  License: Apache License 2.0
+  License text: licenses/Apache-2.0.txt
+
+JetBrains Annotations 13.0
+  Use: production transitive dependency of Kotlin Stdlib
+  Project: https://github.com/JetBrains/intellij-community
+  License: Apache License 2.0
+  License text: licenses/Apache-2.0.txt
+
 JUnit 4.13.2
   Use: tests only
   License: Eclipse Public License 1.0

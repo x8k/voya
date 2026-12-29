@@ -193,6 +193,29 @@ class MistralModelServiceTest {
         assertFalse(error.userMessage.orEmpty().contains("test-secret"))
     }
 
+    @Test
+    fun serviceUnavailableRetryAfterZeroAllowsExactlyOneGet() {
+        var calls = 0
+        val currentServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server = currentServer
+        currentServer.createContext("/v1/models") { exchange ->
+            calls += 1
+            exchange.responseHeaders.add("Retry-After", "0")
+            exchange.respond(503, """{"error":"unavailable"}""")
+        }
+        currentServer.start()
+        val service = MistralModelService(
+            "http://127.0.0.1:${currentServer.address.port}/v1/chat/completions",
+            "test-secret",
+        )
+
+        assertThrows(AssistantException::class.java) {
+            service.list()
+        }
+
+        assertEquals(1, calls)
+    }
+
     private fun HttpExchange.respond(status: Int, payload: String) {
         val bytes = payload.toByteArray()
         sendResponseHeaders(status, bytes.size.toLong())

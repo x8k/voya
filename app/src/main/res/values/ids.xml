@@ -2,11 +2,13 @@
 <resources>
     <item name="config_api_key_input" type="id" />
     <item name="config_endpoint_input" type="id" />
+    <item name="config_agent_id_input" type="id" />
     <item name="model_spinner" type="id" />
     <item name="config_refresh_button" type="id" />
     <item name="config_status_text" type="id" />
     <item name="config_save_button" type="id" />
     <item name="config_test_button" type="id" />
+    <item name="config_test_agent_button" type="id" />
     <item name="open_configuration_button" type="id" />
     <item name="open_permissions_button" type="id" />
     <item name="open_app_info_button" type="id" />

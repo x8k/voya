@@ -23,16 +23,44 @@ class SharedPreferencesMistralSettingsStoreTest {
     }
 
     @Test
-    fun savesAndReloadsEndpointAndTrimmedModel() {
+    fun savesAndReloadsTrimmedSettings() {
         val store = SharedPreferencesMistralSettingsStore(context)
         val expected = MistralSettings(
             endpoint = "https://example.eu/v1/chat/completions",
             modelId = "custom-model",
+            websearchAgentId = "ag_123",
         )
 
-        store.save(expected.copy(modelId = "  custom-model  "))
+        store.save(
+            expected.copy(
+                modelId = "  custom-model  ",
+                websearchAgentId = "  ag_123  ",
+            ),
+        )
 
         assertEquals(expected, SharedPreferencesMistralSettingsStore(context).load())
+    }
+
+    @Test
+    fun blankAgentIdIsAllowed() {
+        val store = SharedPreferencesMistralSettingsStore(context)
+
+        store.save(MistralSettings(websearchAgentId = "   "))
+
+        assertEquals("", store.load().websearchAgentId)
+    }
+
+    @Test
+    fun invalidAgentIdDoesNotOverwriteValidSettings() {
+        val store = SharedPreferencesMistralSettingsStore(context)
+        val valid = MistralSettings(websearchAgentId = "ag_valid")
+        store.save(valid)
+
+        assertThrows(AssistantException::class.java) {
+            store.save(valid.copy(websearchAgentId = "x".repeat(201)))
+        }
+
+        assertEquals(valid, store.load())
     }
 
     @Test

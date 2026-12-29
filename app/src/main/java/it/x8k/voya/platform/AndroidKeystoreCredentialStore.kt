@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import it.x8k.voya.core.CREDENTIAL_PREFERENCES_NAME
 import it.x8k.voya.core.CredentialPayload
 import it.x8k.voya.core.CredentialProtection
 import it.x8k.voya.core.CredentialStore
@@ -18,7 +19,10 @@ import javax.crypto.spec.GCMParameterSpec
 
 class AndroidKeystoreCredentialStore(context: Context) : CredentialStore {
     private val appContext = context.applicationContext
-    private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val preferences = appContext.getSharedPreferences(
+        CREDENTIAL_PREFERENCES_NAME,
+        Context.MODE_PRIVATE,
+    )
     private val keyStore by lazy {
         KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     }
@@ -76,10 +80,13 @@ class AndroidKeystoreCredentialStore(context: Context) : CredentialStore {
                 plaintext.fill(0)
             }
             val encoded = CredentialPayload.encode(cipher.iv, ciphertext)
-            preferences.edit()
+            val committed = preferences.edit()
                 .putString(KEY_PAYLOAD, encoded)
                 .putString(KEY_PROTECTION, protection.name)
-                .apply()
+                .commit()
+            if (!committed) {
+                throw CredentialStoreException()
+            }
         } catch (_: Exception) {
             throw CredentialStoreException()
         }
@@ -87,7 +94,9 @@ class AndroidKeystoreCredentialStore(context: Context) : CredentialStore {
 
     override fun clearCredential() {
         try {
-            preferences.edit().clear().apply()
+            if (!preferences.edit().clear().commit()) {
+                throw CredentialStoreException()
+            }
             keyStore.deleteEntry(KEY_ALIAS)
         } catch (_: Exception) {
             throw CredentialStoreException()
@@ -142,7 +151,6 @@ class AndroidKeystoreCredentialStore(context: Context) : CredentialStore {
         }
 
     private companion object {
-        const val PREFERENCES_NAME = "voya_credentials"
         const val KEY_PAYLOAD = "mistral_api_key_encrypted"
         const val KEY_PROTECTION = "keystore_protection"
         const val KEY_ALIAS = "voya_mistral_credential_v1"

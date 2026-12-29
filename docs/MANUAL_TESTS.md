@@ -15,7 +15,15 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 - [ ] La home apre tre pagine distinte: **Configurazione Mistral**, **Permessi** e **Informazioni app**.
 - [ ] **Informazioni app** mostra Voya, versione `0.7.0`, build version nel formato `AAAAMMGG-<sha5>`, version code `7`, tipo `debug` e un file nel formato `voya_v0.7.0-<AAAAMMGG>-<sha5>-7-debug.apk` sulla build debug corrente.
-- [ ] La pagina Mistral contiene endpoint, token, menu a discesa dei modelli, **Aggiorna modelli dall'endpoint**, salvataggio, rimozione chiave e **Testa API e token**, senza modalità demo.
+- [ ] La pagina Mistral contiene endpoint, token, ID agent, menu a discesa dei modelli, **Aggiorna modelli dall'endpoint**, salvataggio, rimozione chiave, **Testa API e token** e **Testa agent di ricerca**, senza modalità demo.
+- [ ] L'ID agent richiesto è l'ID REST mostrato da Mistral Studio, non il nome `voya-assistant`; lascialo vuoto se non vuoi configurare le ricerche.
+- [ ] Con ID agent vuoto, il salvataggio e la chat ordinaria funzionano; **Testa agent di ricerca** mostra soltanto l'errore locale che richiede l'ID, senza stato di caricamento o richiesta HTTP.
+- [ ] Con endpoint, token e ID agent appena inseriti ma non salvati, **Testa agent di ricerca** usa proprio quei valori, esegue una sola `POST /v1/conversations` con input fisso locale, `stream:false` e `store:false`, e non salva alcuna impostazione.
+- [ ] Il test agent non chiama `GET /v1/models`, Chat Completions o endpoint di gestione agent; mostra successo soltanto con testo in `outputs[]` con tipo `message.output` e ruolo `assistant`, non con sole tracce tool/reference, ruolo errato o una risposta malformata.
+- [ ] Una risposta 3xx non viene seguita: la destinazione del redirect non riceve token, ID agent o body.
+- [ ] ID errato, token errato, errore HTTP e risposta vuota/malformata mostrano un errore senza rivelare il token e riabilitano i controlli.
+- [ ] Il prompt di test è fisso e non contiene notifiche, contatti o cronologia. Il test esplicito può richiamare gli strumenti web dell'agent e consumare utilizzo API; `store:false` nel payload non dimostra da solo retention, logging o costo lato server, da verificare sul proprio account.
+- [ ] Cambiando endpoint senza reinserire il token, salvataggio e test rifiutano l'operazione invece di inviare la credenziale salvata a un endpoint diverso; con lo stesso endpoint il token salvato può essere riutilizzato.
 - [ ] Il menu mostra `ministral-3b-latest`, `mistral-5-nano` e `mistral-5-flash` con ID e prezzi input/output; un modello custom o remoto senza listino mostra **Costo non disponibile**.
 - [ ] L'endpoint predefinito è `https://api.mistral.ai/v1/chat/completions` e il modello `ministral-3b-latest`.
 - [ ] **Aggiorna modelli dall'endpoint** carica i modelli compatibili, conserva la selezione anche se assente dal catalogo remoto e non la applica finché non viene premuto **Salva configurazione**.
@@ -25,12 +33,13 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Con `mistral-5-nano` e `mistral-5-flash`, sia **Testa API e token** sia un comando live terminano senza errore HTTP 400 legato a `temperature`; le richieste usano il default del modello.
 - [ ] Con token errato, il test mostra l'errore di autenticazione senza rivelare il token.
 - [ ] Con token valido ma modello inesistente o non consentito, il test fallisce e identifica il modello senza rivelare il token.
-- [ ] Il test può usare il token appena inserito oppure quello salvato; invia soltanto una richiesta di connettività e non contenuto delle notifiche.
+- [ ] Il test chat può usare il token appena inserito oppure quello salvato sullo stesso endpoint; invia soltanto richieste di connettività e non contenuto delle notifiche. Su un endpoint modificato richiede il token esplicito.
 - [ ] La chiave è mascherata, esclusa da autofill e non viene mostrata dopo salvataggio o riapertura.
-- [ ] Una rotazione cancella il token non salvato dal campo.
+- [ ] Una rotazione cancella il token non salvato dal campo e annulla la richiesta HTTP obsoleta; le operazioni in coda si fermano prima di ogni scrittura e nessun callback aggiorna la vecchia activity. Un'operazione già iniziata può terminare, senza aggiornare la vecchia UI.
+- [ ] Dopo un salvataggio interrotto o una discrepanza endpoint/credenziale, le richieste falliscono chiuso e il token deve essere reinserito; una credenziale legacy senza associazione non viene decifrata finché il token non viene reinserito per l'endpoint effettivo.
 - [ ] Lasciando il campo vuoto, il salvataggio mantiene la credenziale precedente.
 - [ ] **Rimuovi chiave salvata** elimina la credenziale; il comando live successivo richiede una nuova configurazione.
-- [ ] Endpoint HTTP non loopback, URL con credenziali, query o fragment vengono rifiutati.
+- [ ] Endpoint HTTP non loopback, URL con credenziali, query o fragment vengono rifiutati. HTTP loopback è ammesso soltanto per i test JVM: su device `usesCleartextTraffic=false` e le prove live usano HTTPS.
 - [ ] La pagina **Permessi** concede microfono, Bluetooth e notifiche runtime, apre Notification Listener Settings e richiede il ruolo assistente.
 - [ ] Su StrongBox lo stato indica StrongBox; altrimenti indica Android Keystore e il salvataggio funziona comunque.
 
@@ -38,9 +47,9 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 - [ ] Screenshot e registrazioni della pagina Mistral sono oscurati da `FLAG_SECURE` e non mostrano il token.
 - [ ] La pagina non compare nei recent tasks e un password manager non compila il campo.
-- [ ] Le SharedPreferences contengono soltanto il payload cifrato, mai il token in chiaro.
+- [ ] Le SharedPreferences contengono il token soltanto nel payload cifrato, mai in chiaro; endpoint e metadati di protezione sono dati di configurazione, non credenziali.
 - [ ] Cloud backup e trasferimento dispositivo escludono credenziali e impostazioni; `allowBackup` è falso.
-- [ ] La rimozione elimina payload e alias Keystore; una nuova chiave può essere salvata dopo la rimozione.
+- [ ] La rimozione elimina payload, associazione endpoint e alias Keystore; una nuova chiave può essere salvata dopo la rimozione.
 
 ## Flusso dalla notifica al Combadge
 

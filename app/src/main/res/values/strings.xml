@@ -59,7 +59,7 @@
     <string name="runtime_permissions">Concedi microfono, Bluetooth e notifiche</string>
     <string name="permissions_granted">Permessi runtime concessi.</string>
     <string name="configuration_title">Mistral</string>
-    <string name="configuration_description">Endpoint, token e modello Mistral. Voya chiama direttamente le API, senza backend.</string>
+    <string name="configuration_description">Endpoint, token, modello e ID agent Mistral. Voya chiama direttamente le API, senza backend.</string>
     <string name="configuration_summary">Modello: %1$s\n%2$s · %3$s</string>
     <string name="config_api_key">Chiave API Mistral</string>
     <string name="config_api_key_hint">Nuova chiave API (vuoto = mantieni quella salvata)</string>
@@ -68,6 +68,9 @@
     <string name="config_key_protected_strongbox">Chiave salvata e cifrata con Android Keystore e StrongBox</string>
     <string name="config_endpoint">Endpoint API</string>
     <string name="config_endpoint_hint">https://api.mistral.ai/v1/chat/completions</string>
+    <string name="config_agent_id">ID agent per ricerche web</string>
+    <string name="config_agent_id_hint">ID dell\'agent Mistral (non il nome); vuoto = ricerche non configurate</string>
+    <string name="config_agent_id_required">Inserisci l\'ID dell\'agent di ricerca prima di eseguire il test.</string>
     <string name="config_model">Modello</string>
     <string name="config_model_invalid">Inserisci un modello Mistral valido.</string>
     <string name="config_model_price_unavailable">%1$s\nCosto non disponibile</string>
@@ -76,6 +79,10 @@
     <string name="config_test_api">Testa API e token</string>
     <string name="config_api_test_running">Test API, token e modello in corso…</string>
     <string name="config_api_test_ok">API e token validi. Modello %1$s raggiungibile. Modelli disponibili: %2$d.</string>
+    <string name="config_test_agent">Testa agent di ricerca</string>
+    <string name="config_agent_test_running">Test dell\'agent in corso… può richiamare strumenti e consumare utilizzo API.</string>
+    <string name="config_agent_test_ok">Agent di ricerca raggiungibile; risposta testuale valida ricevuta.</string>
+    <string name="config_changed_endpoint_key_required">Per usare un endpoint modificato, inserisci la chiave: quella salvata non verrà inviata a un endpoint diverso.</string>
     <string name="config_save">Salva configurazione</string>
     <string name="config_remove_key">Rimuovi chiave salvata</string>
     <string name="config_key_removed">Chiave rimossa da Android Keystore.</string>
