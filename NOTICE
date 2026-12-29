@@ -1,0 +1,49 @@
+Voya
+====
+
+License scope
+-------------
+
+The original Voya source code and documentation are licensed under the GNU
+General Public License, version 3 only (GPL-3.0-only). The test sources
+written for Voya are covered by the same license. See LICENSE for the full
+license text.
+
+Third-party components are not relicensed by Voya and remain under their
+respective licenses. The libraries marked for test-only use below are not
+included in the Voya APK. Voya does not claim that GPL-3.0-only and EPL-1.0
+are compatible for a combined work.
+
+Third-party components
+----------------------
+
+Gradle Wrapper
+  Files: gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar
+  Gradlew script notice: Copyright © 2015 the original authors.
+  License: Apache License 2.0
+  License texts and notices:
+    licenses/Gradle-LICENSE.txt
+    licenses/Gradle-NOTICE.txt
+    licenses/Apache-2.0.txt
+
+Android Gradle Plugin 9.5.3
+  Use: build only
+  License: Apache License 2.0
+  License text: licenses/Apache-2.0.txt
+
+JUnit 4.13.2
+  Use: tests only
+  License: Eclipse Public License 1.0
+  License text: licenses/JUnit-EPL-1.0.txt
+
+JSON-java 20261213
+  Use: tests only
+  License: Public Domain
+  License text: licenses/JSON-java-LICENSE.txt
+
+Robolectric 4.18.1
+  Use: tests only
+  License: MIT, with some files under Apache License 2.0
+  License texts:
+    licenses/Robolectric-LICENSE.txt
+    licenses/Apache-2.0.txt
