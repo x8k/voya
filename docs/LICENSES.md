@@ -56,12 +56,13 @@ effettivamente pacchettate e le relative notice.
 
 Questo documento è una registrazione tecnica delle fonti, non un parere legale.
 
-## Fonti primarie e authoritative
+## Fonti primarie e autorevoli
 
 - [GNU GPLv3](https://www.gnu.org/licenses/gpl-3.0.html) e [FSF license list](https://www.gnu.org/licenses/license-list.html), sezioni Apache2, EPL e Public Domain.
 - [Gradle 9.9.4 LICENSE](https://github.com/gradle/gradle/blob/v9.9.4/LICENSE) e [NOTICE](https://github.com/gradle/gradle/blob/v9.9.4/packaging/distributions-full/src/toplevel/NOTICE).
 - [JUnit 4.13.2 LICENSE](https://github.com/junit-team/junit4/blob/r4.13.2/LICENSE-junit.txt).
 - [JSON-java 20261213 LICENSE](https://github.com/stleary/JSON-java/blob/20261213/LICENSE) e [README](https://github.com/stleary/JSON-java/blob/20261213/README.md).
 - [Robolectric 4.18.1 LICENSE](https://github.com/robolectric/robolectric/blob/robolectric-4.18.1/LICENSE) e [POM Maven](https://repo1.maven.org/maven2/org/robolectric/robolectric/4.18.1/robolectric-4.18.1.pom).
+- [Sorgente Android Gradle Plugin con header Apache-2.0](https://android.googlesource.com/platform/tools/base/+/master/build-system/gradle/src/main/groovy/com/android/build/gradle/BasePlugin.java).
 - [Android SDK License Agreement](https://developer.android.com/studio/terms.html).
 - Testi SPDX di riferimento in [license-list-data](https://github.com/spdx/license-list-data).
