@@ -16,7 +16,7 @@ Pulsante Combadge / input di test / Digital assistant app
   -> CombadgeController: consuma la finestra al massimo una volta
   -> VoiceCommandPolicy: Computer opzionale, nessun bypass locale per “leggi”
   -> MistralAssistantGatewayProvider
-       -> MistralSettingsStore: endpoint e modello
+       -> MistralSettingsStore: endpoint e modello per la chat; ID agent separato per il test dedicato
        -> CredentialStore: chiave decifrata solo on demand
   -> MistralAssistantGateway -> HTTPS -> Mistral Chat Completions
   -> MistralResponseParser: valida tool e argomenti; legge solo chunk di testo, non reasoning
@@ -33,6 +33,10 @@ ConfigurationActivity
   -> Testa API e token: testCredential() -> GET /v1/models
        + testModel(modello selezionato) -> POST /v1/chat/completions
        -> testo oppure reasoning valido; non è una prova function calling
+  -> Testa agent di ricerca: MistralConversationService.ask(agentId, prompt fisso)
+       -> POST /v1/conversations con agent_id, inputs[message.input], stream:false, store:false
+       -> soltanto outputs[type=message.output] con contenuto testuale
+       -> nessuno fallback Chat Completions, nessuna API di gestione agent, nessuna azione Android
 
 PermissionsActivity
   -> permessi runtime, Notification Listener Settings e AssistantRoleManager
@@ -85,6 +89,10 @@ Ogni `CombadgeController` riceve una factory e crea un `AppDirectiveHandler` con
 
 `ConfigurationActivity` non popola il campo con il segreto esistente. Backup, device transfer, autofill e screenshot sono disabilitati. Su dispositivo rooted o compromesso resta il limite intrinseco di un'app che usa direttamente una chiave API.
 
+Endpoint, modello e ID agent vengono validati prima di qualsiasi scrittura. `MistralConfigurationManager` serializza snapshot e salvataggi con uno stesso lock e associa la credenziale all'endpoint canonico tramite un marker in `voya_credentials`. Il marker viene scritto prima della credenziale e le impostazioni soltanto dopo; letture e fallback verificano la corrispondenza prima di decifrare. Un salvataggio interrotto può lasciare i due store non atomici, ma la discrepanza risultante blocca HTTP finché l'utente non reinserisce la credenziale: non viene dichiarata una transazione cross-store. Le scritture usano `commit()` sincrono. Una credenziale legacy senza marker non viene decifrata: serve il reinserimento esplicito del token, che scrive una nuova associazione prima di qualsiasi HTTP. Se l'endpoint cambia, salvataggio e test richiedono il token esplicito.
+
+`MistralRequestScope` registra la chiamata HTTP dell'operazione di Configurazione. `onDestroy()` imposta la generation chiusa e annulla lo scope senza attendere il lock sul thread main; i fence del manager, eseguiti mentre tengono lo stesso lock, bloccano le operazioni in coda prima di ogni lettura o scrittura. Un'operazione già linearizzata prima della chiusura può terminare, ma i callback UI successivi vengono ignorati. `MistralHttp` usa OkHttp `Call.cancel()`, sicuro tra thread, con redirect e retry di connessione disabilitati; un interceptor di rete dedicato a ogni chiamata rifiuta qualunque secondo scambio, compresi i follow-up automatici generati dalle risposte: una risposta 3xx è un errore e non inoltra token o body a un'altra destinazione.
+
 ## Direttive e confini di esecuzione
 
 Mistral restituisce una risposta Chat Completions. Sono ammesse soltanto queste direttive interne:
@@ -96,14 +104,16 @@ Mistral restituisce una risposta Chat Completions. Sono ammesse soltanto queste 
 {"type":"speak","text":"Testo da pronunciare"}
 ```
 
-Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida tipo, contesto e numero prima dell'esecuzione. `DirectiveIntentPolicy` consente `dial_phone` soltanto se il comando normalizzato contiene un intento Phone, nessun riferimento a Signal e un numero con le stesse cifre dettate dall'utente. Consente `open_signal_chat` soltanto con un riferimento esplicito a Signal e lo stesso numero E.164. In entrambi i casi la direttiva eseguita contiene il numero normalizzato estratto dal comando, non la riformulazione del modello: per Phone questo preserva anche il `+` quando il modello lo omette. Un tool non coerente o con argomenti Phone/Signal invalidi non viene restituito al controller: `MistralAssistantGateway` ripete la richiesta con `tool_choice=none`, senza `tools`, e il parser rifiuta qualsiasi tool call anche in quella risposta. Questa eccezione specifica non intercetta errori HTTP, autenticazione, rete o lettura notifiche fuori finestra. Phone usa `ACTION_DIAL` dopo conferma. Signal apre un link `signal.me` con numero E.164 dopo conferma; il `+` resta non codificato, come richiesto dal parser Signal. La chiamata viene avviata dall'utente in Signal.
+Mistral non riceve permessi Android e non esegue tool direttamente. Voya valida tipo, contesto e numero prima dell'esecuzione. L'output del client Conversations è separato: viene letto soltanto come testo da `outputs[type=message.output, role=assistant]` e non passa da `MistralResponseParser`, `DirectiveIntentPolicy` o `AppDirectiveHandler`, quindi non può produrre direttive Phone, Signal o notifiche. `DirectiveIntentPolicy` consente `dial_phone` soltanto se il comando normalizzato contiene un intento Phone, nessun riferimento a Signal e un numero con le stesse cifre dettate dall'utente. Consente `open_signal_chat` soltanto con un riferimento esplicito a Signal e lo stesso numero E.164. In entrambi i casi la direttiva eseguita contiene il numero normalizzato estratto dal comando, non la riformulazione del modello: per Phone questo preserva anche il `+` quando il modello lo omette. Un tool non coerente o con argomenti Phone/Signal invalidi non viene restituito al controller: `MistralAssistantGateway` ripete la richiesta con `tool_choice=none`, senza `tools`, e il parser rifiuta qualsiasi tool call anche in quella risposta. Questa eccezione specifica non intercetta errori HTTP, autenticazione, rete o lettura notifiche fuori finestra. Phone usa `ACTION_DIAL` dopo conferma. Signal apre un link `signal.me` con numero E.164 dopo conferma; il `+` resta non codificato, come richiesto dal parser Signal. La chiamata viene avviata dall'utente in Signal.
 
 ## Test ed evidenze
 
 - Test JVM per finestra temporale, policy, controller, store, normalizzazione, endpoint, formattazione, numeri e direttive.
 - Test HTTP con `HttpServer` su loopback per Bearer token, function calling, errori, parse della risposta, soli chunk `type=text`, reasoning senza testo finale e `GET /v1/models` più POST di test del modello.
+- Test HTTP dedikati a `POST /v1/conversations`: path e JSON esatti, `agent_id`, input `message.input`, `stream:false`, `store:false`, output stringa/chunk con ruolo `assistant`, rifiuto di tool/reference, ruoli errati e risposte malformate, ID vuoto senza HTTP, redirect disabilitati, un solo POST con 409 e 503 con `Retry-After: 0`, un solo GET con 503 con `Retry-After: 0`, zero tentativi di connessione e zero connessioni accettate quando la cancellazione arriva prima di `execute()` e nessun fallback. Il flag `store:false` è asserto lato client, non una prova della retention server.
+- Test di `MistralConfigurationManager` per marker legacy mancante, discrepanza fail-closed prima della decifrazione, endpoint canonici equivalenti, ordine marker/credenziale/impostazioni, closure in coda e tra scritture, errori e interleaving deterministico save/read.
 - Test JVM per sanitizer, wake word `Computer`, risultati parziali e finali, interruzione manuale e callback tardive.
-- Test Robolectric su API 35 per dropdown e prezzi dei modelli, selezione e persistenza, aggiornamento modelli con client fake, test credenziale e modello, navigazione home, informazioni app, notifiche e conferme Phone/Signal, permessi, blocco dell'assistente senza ruolo, impostazioni e mapper delle notifiche.
+- Test Robolectric su API 35 per dropdown e prezzi dei modelli, selezione e persistenza, aggiornamento modelli con client fake, test credenziale e modello, test agent con valori non salvati, ID vuoto locale, stato occupato/doppio tocco, destroy durante un'operazione in corso, protezione della credenziale su endpoint modificato, navigazione home, informazioni app, notifiche e conferme Phone/Signal, permessi, blocco dell'assistente senza ruolo, impostazioni e mapper delle notifiche.
 - Test che verificano la presenza del tool di lettura solo nel contesto autorizzato e il suo rifiuto fuori finestra.
 - Test di `DirectiveIntentPolicy` per domande generiche, numeri dettati e non dettati, formato locale/internazionale, distinzione Phone/Signal e falsi positivi lessicali.
 - Test HTTP che simulano tool Phone/Signal errati o malformati, verificano il fallback `tool_choice=none` senza `temperature`, rifiutano un secondo tool call e verificano che errori di servizio e notifiche fuori finestra non attivino il fallback.

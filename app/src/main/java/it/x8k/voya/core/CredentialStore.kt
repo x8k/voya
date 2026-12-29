@@ -1,5 +1,7 @@
 package it.x8k.voya.core
 
+const val CREDENTIAL_PREFERENCES_NAME = "voya_credentials"
+
 enum class CredentialProtection {
     NOT_CONFIGURED,
     ANDROID_KEYSTORE,
