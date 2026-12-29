@@ -8,6 +8,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import it.x8k.voya.core.SpeechOutput
+import it.x8k.voya.core.SpeechResult
 import it.x8k.voya.core.SpeechTextSanitizer
 import java.util.Locale
 
@@ -18,7 +19,7 @@ class AndroidSpeechOutput(
     private data class SpeechRequest(
         val text: String,
         val onStart: () -> Unit,
-        val onFinish: () -> Unit,
+        val onComplete: (SpeechResult) -> Unit,
     )
 
     private val appContext = context.applicationContext
@@ -33,20 +34,36 @@ class AndroidSpeechOutput(
     private var activeUtteranceId: String? = null
 
     override fun speak(text: String) {
-        speak(text, onStart = {}, onFinish = {})
+        speakInternal(text, onStart = {}, onComplete = {})
     }
 
     override fun speak(text: String, onStart: () -> Unit, onFinish: () -> Unit) {
+        speakInternal(text, onStart) { onFinish() }
+    }
+
+    override fun speakChecked(
+        text: String,
+        onStart: () -> Unit,
+        onComplete: (SpeechResult) -> Unit,
+    ) {
+        speakInternal(text, onStart, onComplete)
+    }
+
+    private fun speakInternal(
+        text: String,
+        onStart: () -> Unit,
+        onComplete: (SpeechResult) -> Unit,
+    ) {
         mainHandler.post {
-            val request = SpeechRequest(SpeechTextSanitizer.sanitize(text), onStart, onFinish)
+            val request = SpeechRequest(SpeechTextSanitizer.sanitize(text), onStart, onComplete)
             if (request.text.isEmpty()) {
-                onFinish()
+                request.onComplete(SpeechResult.DONE)
                 return@post
             }
             if (ready) {
                 speakNow(request)
             } else {
-                pendingRequest?.onFinish?.invoke()
+                pendingRequest?.onComplete(SpeechResult.STOPPED)
                 pendingRequest = request
                 if (engine == null) {
                     engine = TextToSpeech(appContext) { status ->
@@ -62,8 +79,8 @@ class AndroidSpeechOutput(
             val pending = pendingRequest
             pendingRequest = null
             val active = activeRequest
-            val utteranceId = activeUtteranceId
             activeRequest = null
+            val utteranceId = activeUtteranceId
             activeUtteranceId = null
             if (utteranceId != null) {
                 try {
@@ -73,8 +90,8 @@ class AndroidSpeechOutput(
                 }
             }
             releaseRoute()
-            pending?.onFinish?.invoke()
-            active?.onFinish?.invoke()
+            pending?.onComplete(SpeechResult.STOPPED)
+            active?.onComplete(SpeechResult.STOPPED)
         }
     }
 
@@ -90,7 +107,7 @@ class AndroidSpeechOutput(
             } catch (_: Exception) {
                 // Una nuova richiesta potrà ripetere l'inizializzazione.
             }
-            pending?.onFinish?.invoke()
+            pending?.onComplete(SpeechResult.ERROR)
             return
         }
         engine?.setLanguage(Locale.ITALY)
@@ -104,15 +121,15 @@ class AndroidSpeechOutput(
             }
 
             override fun onDone(utteranceId: String?) {
-                mainHandler.post { finishUtterance(utteranceId) }
+                mainHandler.post { finishUtterance(utteranceId, SpeechResult.DONE) }
             }
 
             override fun onError(utteranceId: String?) {
-                mainHandler.post { finishUtterance(utteranceId) }
+                mainHandler.post { finishUtterance(utteranceId, SpeechResult.ERROR) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                mainHandler.post { finishUtterance(utteranceId) }
+                mainHandler.post { finishUtterance(utteranceId, SpeechResult.ERROR) }
             }
         })
         if (pending != null) {
@@ -122,7 +139,7 @@ class AndroidSpeechOutput(
 
     private fun speakNow(request: SpeechRequest) {
         val currentEngine = engine ?: run {
-            request.onFinish()
+            request.onComplete(SpeechResult.ERROR)
             return
         }
         if (activeUtteranceId != null) {
@@ -132,7 +149,7 @@ class AndroidSpeechOutput(
                 // La nuova utterance sostituisce comunque la precedente.
             }
         }
-        finishActiveUtterance()
+        finishActiveUtterance(SpeechResult.STOPPED)
 
         val utteranceId = "voya-command-${++utteranceSequence}"
         activeUtteranceId = utteranceId
@@ -153,23 +170,23 @@ class AndroidSpeechOutput(
             TextToSpeech.ERROR
         }
         if (result == TextToSpeech.ERROR) {
-            finishUtterance(utteranceId)
+            finishUtterance(utteranceId, SpeechResult.ERROR)
         }
     }
 
-    private fun finishUtterance(utteranceId: String?) {
+    private fun finishUtterance(utteranceId: String?, result: SpeechResult) {
         if (utteranceId == null || utteranceId != activeUtteranceId) {
             return
         }
-        finishActiveUtterance()
+        finishActiveUtterance(result)
     }
 
-    private fun finishActiveUtterance() {
+    private fun finishActiveUtterance(result: SpeechResult) {
         val active = activeRequest
         activeRequest = null
         activeUtteranceId = null
         releaseRoute()
-        active?.onFinish?.invoke()
+        active?.onComplete?.invoke(result)
     }
 
     private fun releaseRoute() {
