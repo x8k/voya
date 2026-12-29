@@ -1,3 +1,4 @@
+
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
@@ -47,8 +48,8 @@ android {
         applicationId = "it.x8k.voya"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
         buildConfigField("String", "VOYA_BUILD_VERSION", "\"$buildVersion\"")
     }
 

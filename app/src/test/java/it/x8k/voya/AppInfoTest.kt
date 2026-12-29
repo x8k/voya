@@ -1,3 +1,4 @@
+
 package it.x8k.voya
 
 import org.junit.Assert.assertEquals
@@ -13,23 +14,23 @@ class AppInfoTest {
     @Test
     fun apkFileNameIncludesVersionBuildAndDebugType() {
         assertEquals(
-            "voya_v0.6.0-20261228-d8913-6-debug.apk",
-            AppInfo.apkFileName("0.6.0", "20261228-d8913", 6L, "debug"),
+            "voya_v0.7.0-20261228-d8913-7-debug.apk",
+            AppInfo.apkFileName("0.7.0", "20261228-d8913", 7L, "debug"),
         )
     }
 
     @Test
     fun apkFileNameIncludesReleaseType() {
         assertEquals(
-            "voya_v0.6.0-20261228-d8913-6-release.apk",
-            AppInfo.apkFileName("0.6.0", "20261228-d8913", 6L, "release"),
+            "voya_v0.7.0-20261228-d8913-7-release.apk",
+            AppInfo.apkFileName("0.7.0", "20261228-d8913", 7L, "release"),
         )
     }
 
     @Test
     fun releaseVersionAndBuildFormatAreCurrent() {
-        assertEquals("0.6.0", BuildConfig.VERSION_NAME)
-        assertEquals(6, BuildConfig.VERSION_CODE)
+        assertEquals("0.7.0", BuildConfig.VERSION_NAME)
+        assertEquals(7, BuildConfig.VERSION_CODE)
         assertTrue(
             BuildConfig.VOYA_BUILD_VERSION,
             BuildConfig.VOYA_BUILD_VERSION.matches(Regex("\\d{8}-[0-9a-f]{5}")),

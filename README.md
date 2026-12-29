@@ -1,8 +1,9 @@
+
 # Voya
 
 App Android per un assistente vocale in stile Gemini/Combadge. Mistral interpreta il comando e restituisce un'azione; **Voya valida ed esegue l'azione sul telefono**. Le chiamate richiedono sempre una conferma dell'utente.
 
-Versione corrente: **0.6.0** (versionCode **6**).
+Versione corrente: **0.7.0** (versionCode **7**).
 
 ## Configurazione minima
 
@@ -51,7 +52,7 @@ Requisiti: JDK 17, Android SDK Platform 37 e Build Tools 36.
 adb install -r app/build/outputs/apk/debug/voya_v*-debug.apk
 ```
 
-Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione e il fallback Git locale usa lo stesso formato `AAAAMMGG-<sha5>`, senza suffissi. Con la versione corrente il pattern è `voya_v0.6.0-<AAAAMMGG>-<sha5>-6-debug.apk` per il debug e `voya_v0.6.0-<AAAAMMGG>-<sha5>-6-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
+Il file APK segue il formato `voya_v<versionName>-<AAAAMMGG>-<sha5>-<versionCode>-<buildType>.apk`. La build version usa la data UTC del commit e le prime cinque cifre del suo SHA; la CI esporta entrambi prima della compilazione e il fallback Git locale usa lo stesso formato `AAAAMMGG-<sha5>`, senza suffissi. Con la versione corrente il pattern è `voya_v0.7.0-<AAAAMMGG>-<sha5>-7-debug.apk` per il debug e `voya_v0.7.0-<AAAAMMGG>-<sha5>-7-release.apk` per la release. La pagina **Informazioni app** mostra la stessa build version e calcola il filename con la stessa regola Gradle, perché Android non conserva il nome del file dopo l'installazione.
 
 La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, build e lint. Su `push` e avvio manuale pubblica l'APK debug rinominato come artifact `voya-debug-apk`, conservato per 30 giorni.
 
@@ -116,3 +117,9 @@ Vedi [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) e [`docs/MANUAL_TESTS.md`](d
 ## Tested with
 
 * STAR TREK™: The Next Generation Bluetooth® Communicator Badge with Chirp Sound Effect
+
+## Licenza
+
+Il codice e la documentazione originali di Voya sono distribuiti sotto **GNU General Public License, versione 3 only (GPL-3.0-only)**. Il testo completo è in [LICENSE](LICENSE). I componenti terzi mantengono le proprie licenze e i relativi notice in [NOTICE](NOTICE) e nella [documentazione delle licenze](docs/LICENSES.md).
+
+La GPLv3 è stata scelta perché Apache-2.0 è compatibile con GPLv3, ma non con GPLv2. Le dipendenze di test non sono incluse nell'APK. JUnit 4.13.2 usa EPL-1.0, che la FSF classifica come incompatibile con la GPL: resta un componente di test separato e non va redistribuito come parte di un'opera combinata GPL senza un'ulteriore verifica.
