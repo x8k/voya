@@ -1,4 +1,3 @@
-
 # Checklist manuale Android
 
 Le prove seguenti richiedono un dispositivo o emulatore. Non risultano eseguite durante questa modifica. Per le prove Mistral reali usare una chiave personale senza copiarla in log, screenshot o repository.

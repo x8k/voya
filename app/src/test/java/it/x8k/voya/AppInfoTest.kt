@@ -1,4 +1,3 @@
-
 package it.x8k.voya
 
 import org.junit.Assert.assertEquals

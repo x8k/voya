@@ -1,4 +1,3 @@
-
 # Voya
 
 App Android per un assistente vocale in stile Gemini/Combadge. Mistral interpreta il comando e restituisce un'azione; **Voya valida ed esegue l'azione sul telefono**. Le chiamate richiedono sempre una conferma dell'utente.
