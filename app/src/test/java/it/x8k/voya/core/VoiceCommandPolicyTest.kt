@@ -31,10 +31,44 @@ class VoiceCommandPolicyTest {
     }
 
     @Test
-    fun readPhraseIsNotHandledLocally() {
+    fun activeNotificationListIsLocalWithOptionalWakeWord() {
         assertEquals(
-            VoiceCommand.Assistant("leggi la notifica"),
-            policy.evaluate("leggi la notifica"),
+            VoiceCommand.ReadActiveNotifications,
+            policy.evaluate("leggimi le notifiche attive"),
+        )
+        assertEquals(
+            VoiceCommand.ReadActiveNotifications,
+            policy.evaluate("Computer leggi le notifiche attive"),
+        )
+    }
+
+    @Test
+    fun specificNotificationQuerySupportsNaturalItalianPrefixes() {
+        assertEquals(
+            VoiceCommand.ReadNotification("e mail"),
+            policy.evaluate("leggimi la notifica della e-mail"),
+        )
+        assertEquals(
+            VoiceCommand.ReadNotification("signal"),
+            policy.evaluate("Computer leggimi la notifica di Signal"),
+        )
+        assertEquals(
+            VoiceCommand.ReadNotification("messaggio"),
+            policy.evaluate("leggi la notifica del messaggio"),
+        )
+        assertEquals(
+            VoiceCommand.ReadNotification("signal"),
+            policy.evaluate("leggimi le notifiche di Signal"),
+        )
+    }
+
+    @Test
+    fun blankMalformedAndNegatedNotificationPhrasesFailClosedLocally() {
+        assertEquals(VoiceCommand.InvalidNotification, policy.evaluate("leggimi la notifica"))
+        assertEquals(VoiceCommand.InvalidNotification, policy.evaluate("leggimi le notifiche"))
+        assertEquals(
+            VoiceCommand.InvalidNotification,
+            policy.evaluate("non leggimi le notifiche attive"),
         )
     }
 

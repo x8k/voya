@@ -34,76 +34,6 @@ class CombadgeControllerTest {
     }
 
     @Test
-    fun notificationWindowAllowsMistralToRead() {
-        store.save(notification)
-        var receivedContext: AssistantContext? = null
-        val window = NotificationInteractionWindow(now = { 1_000L })
-        window.open()
-        val controller = controller(
-            AssistantGateway { _, context ->
-                receivedContext = context
-                AssistantDirective.ReadLatestNotification
-            },
-            window,
-        )
-
-        controller.onCombadgePressed()
-        speechInput.commandTranscript("leggi la notifica")
-
-        assertTrue(receivedContext?.allowNotificationRead == true)
-        assertEquals(listOf<AssistantDirective>(AssistantDirective.ReadLatestNotification), directives)
-    }
-
-    @Test
-    fun readOutsideWindowReachesMistralButDirectiveIsBlocked() {
-        store.save(notification)
-        var receivedContext: AssistantContext? = null
-        val controller = controller(
-            AssistantGateway { _, context ->
-                receivedContext = context
-                AssistantDirective.ReadLatestNotification
-            },
-        )
-
-        controller.onTranscript("leggi")
-
-        assertEquals(1, gatewayCalls)
-        assertFalse(receivedContext?.allowNotificationRead == true)
-        assertEquals(
-            listOf(
-                AssistantDirective.Speak(
-                    "Per leggere la notifica, premi il pulsante entro 4 secondi dal segnale.",
-                ),
-            ),
-            directives,
-        )
-    }
-
-    @Test
-    fun expiredWindowDoesNotAllowRead() {
-        store.save(notification)
-        var now = 1_000L
-        val window = NotificationInteractionWindow(now = { now })
-        window.open()
-        now += 4_001L
-        var receivedContext: AssistantContext? = null
-        val controller = controller(
-            AssistantGateway { _, context ->
-                receivedContext = context
-                AssistantDirective.ReadLatestNotification
-            },
-            window,
-        )
-
-        controller.onCombadgePressed()
-        speechInput.commandTranscript("leggi")
-
-        assertFalse(receivedContext?.allowNotificationRead == true)
-        assertEquals(1, gatewayCalls)
-        assertTrue(directives.single() is AssistantDirective.Speak)
-    }
-
-    @Test
     fun blankCommandProducesSpokenPrompt() {
         val controller = controller(AssistantGateway { _, _ -> AssistantDirective.Speak("unused") })
 
@@ -259,6 +189,17 @@ class CombadgeControllerTest {
     }
 
     @Test
+    fun repeatedPressReturnsTheCurrentSessionToken() {
+        val controller = controller(commandGateway())
+        val first = requireNotNull(controller.onCombadgePressed())
+
+        val repeated = controller.onCombadgePressed()
+
+        assertEquals(first, repeated)
+        assertEquals(first, controller.currentSessionToken())
+    }
+
+    @Test
     fun staleTimeoutCannotStopNewSession() {
         val controller = controller(commandGateway())
         val first = requireNotNull(controller.onCombadgePressed())
@@ -408,7 +349,6 @@ class CombadgeControllerTest {
 
     private fun controller(
         gateway: AssistantGateway,
-        window: NotificationInteractionWindow = NotificationInteractionWindow(),
         ioExecutor: Executor = directExecutor,
         callbackExecutor: Executor = directExecutor,
         onSessionOutput: (SpeechOutput) -> Unit = {},
@@ -429,10 +369,13 @@ class CombadgeControllerTest {
                     }
                 }
             },
+            notificationProcessorFactory = { output ->
+                LocalNotificationCommandProcessor(store, output)
+            },
             speechOutput = speechOutput,
             store = store,
-            notificationWindow = window,
             ioExecutor = ioExecutor,
+            notificationExecutor = directExecutor,
             callbackExecutor = callbackExecutor,
         )
     }
@@ -441,6 +384,7 @@ class CombadgeControllerTest {
         private var commandCallback: ((String) -> Unit)? = null
         private var finalCallback: ((String) -> Unit)? = null
         private var partialCallback: ((String) -> Unit)? = null
+        private var activeOwner: Any? = null
         var bargeInStarts = 0
 
         override fun startListening(onTranscript: (String) -> Unit, onError: () -> Unit) {
@@ -457,7 +401,39 @@ class CombadgeControllerTest {
             partialCallback = onPartialTranscript
         }
 
-        override fun stop() = Unit
+        override fun startOwned(
+            owner: Any,
+            fence: () -> Boolean,
+            onTranscript: (String) -> Unit,
+            onError: () -> Unit,
+        ) {
+            if (!fence()) return
+            activeOwner = owner
+            startListening(onTranscript, onError)
+        }
+
+        override fun startOwned(
+            owner: Any,
+            fence: () -> Boolean,
+            onTranscript: (String) -> Unit,
+            onPartialTranscript: (String) -> Unit,
+            onError: () -> Unit,
+        ) {
+            if (!fence()) return
+            activeOwner = owner
+            startListening(onTranscript, onPartialTranscript, onError)
+        }
+
+        override fun stopOwned(owner: Any) {
+            if (activeOwner === owner) {
+                stop()
+            }
+        }
+
+        override fun stop() {
+            activeOwner = null
+        }
+
         override fun close() = Unit
 
         fun commandTranscript(value: String) {
@@ -477,6 +453,7 @@ class CombadgeControllerTest {
         val spoken = mutableListOf<String>()
         var stopCalls = 0
         private var activeComplete: ((SpeechResult) -> Unit)? = null
+        private var activeOwner: Any? = null
 
         override fun speak(text: String) {
             spoken.add(text)
@@ -491,10 +468,40 @@ class CombadgeControllerTest {
             onStart: () -> Unit,
             onComplete: (SpeechResult) -> Unit,
         ) {
+            dispatch(text, onStart, onComplete, owner = null)
+        }
+
+        override fun speakOwned(
+            owner: Any,
+            fence: () -> Boolean,
+            text: String,
+            onStart: () -> Unit,
+            onComplete: (SpeechResult) -> Unit,
+        ) {
+            if (!fence()) {
+                onComplete(SpeechResult.STOPPED)
+                return
+            }
+            dispatch(text, onStart, onComplete, owner)
+        }
+
+        private fun dispatch(
+            text: String,
+            onStart: () -> Unit,
+            onComplete: (SpeechResult) -> Unit,
+            owner: Any?,
+        ) {
             activeComplete?.invoke(SpeechResult.STOPPED)
             spoken.add(text)
             activeComplete = onComplete
+            activeOwner = owner
             onStart()
+        }
+
+        override fun stopOwned(owner: Any) {
+            if (activeOwner === owner) {
+                stop()
+            }
         }
 
         override fun stop() {
@@ -505,17 +512,8 @@ class CombadgeControllerTest {
         fun finishSpeech(result: SpeechResult = SpeechResult.DONE) {
             val callback = activeComplete
             activeComplete = null
+            activeOwner = null
             callback?.invoke(result)
         }
-    }
-
-    private companion object {
-        val notification = IncomingNotification(
-            id = "1",
-            packageName = "example.app",
-            title = "Example",
-            text = "Hello",
-            postedAt = 1L,
-        )
     }
 }

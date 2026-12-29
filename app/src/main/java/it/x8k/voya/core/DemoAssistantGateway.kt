@@ -3,13 +3,6 @@ package it.x8k.voya.core
 class DemoAssistantGateway : AssistantGateway {
     override fun interpret(command: String, context: AssistantContext): AssistantDirective {
         val normalized = TextNormalizer.normalize(command)
-        if (normalized.contains("leggi")) {
-            return if (context.hasPendingNotification && context.allowNotificationRead) {
-                AssistantDirective.ReadLatestNotification
-            } else {
-                AssistantDirective.Speak("Non c'è una notifica leggibile in questa sessione.")
-            }
-        }
         val callRequested = normalized.contains("chiama") || normalized.contains("telefona")
         if (!callRequested) {
             return AssistantDirective.Speak("Non ho capito il comando.")

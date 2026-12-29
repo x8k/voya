@@ -16,6 +16,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import it.x8k.voya.core.AssistantContract
 import it.x8k.voya.core.CombadgeController
+import it.x8k.voya.core.SessionCleanupOwner
 import it.x8k.voya.platform.AndroidSpeechInput
 import it.x8k.voya.platform.AssistantRoleManager
 import it.x8k.voya.platform.HeadsetVoiceSession
@@ -30,10 +31,11 @@ class AssistantActivity : Activity() {
     private lateinit var voiceSession: HeadsetVoiceSession
     private lateinit var controller: CombadgeController
     private lateinit var ioExecutor: ExecutorService
+    private lateinit var notificationExecutor: ExecutorService
     private lateinit var statusText: TextView
     private var pendingPermissionAction: (() -> Unit)? = null
-    private var notificationReadForNextSession = false
     private var timeout: Runnable? = null
+    private val sessionCleanupOwner = SessionCleanupOwner()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,18 +79,19 @@ class AssistantActivity : Activity() {
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
             action?.invoke()
         } else {
-            notificationReadForNextSession = false
             statusText.text = getString(R.string.permissions_denied)
         }
     }
 
     override fun onDestroy() {
+        sessionCleanupOwner.clear()
         cancelTimeout()
         if (::controller.isInitialized) {
             controller.stop()
             speechInput.close()
             voiceSession.close()
             ioExecutor.shutdownNow()
+            notificationExecutor.shutdownNow()
         }
         super.onDestroy()
     }
@@ -97,21 +100,27 @@ class AssistantActivity : Activity() {
         speechInput = AndroidSpeechInput(this)
         voiceSession = HeadsetVoiceSession(this, container.bluetoothAudioRouter)
         ioExecutor = Executors.newSingleThreadExecutor()
+        notificationExecutor = Executors.newSingleThreadExecutor()
         val mainExecutor = Executor { command -> runOnUiThread(command) }
         controller = CombadgeController(
             speechInput = speechInput,
             gatewayProvider = container.gatewayProvider,
             directiveHandlerFactory = container.directiveHandlerFactory,
+            notificationProcessorFactory = container.notificationProcessorFactory,
             speechOutput = container.speechOutput,
             store = container.store,
-            notificationWindow = container.notificationWindow,
             ioExecutor = ioExecutor,
+            notificationExecutor = notificationExecutor,
             callbackExecutor = mainExecutor,
+            terminalSessionListener = { token ->
+                mainHandler.post { finishOwnedSession(token) }
+            },
         )
     }
 
     private fun activate() {
-        notificationReadForNextSession = controller.captureNotificationInteraction()
+        sessionCleanupOwner.clear()
+        cancelTimeout()
         voiceSession.stop()
         withPermissions {
             statusText.text = getString(R.string.assistant_connecting)
@@ -119,7 +128,6 @@ class AssistantActivity : Activity() {
                 if (started) {
                     startListening()
                 } else {
-                    notificationReadForNextSession = false
                     statusText.text = getString(R.string.assistant_bluetooth_error)
                 }
             }
@@ -127,12 +135,13 @@ class AssistantActivity : Activity() {
     }
 
     private fun startListening() {
-        val allowNotificationRead = notificationReadForNextSession
-        notificationReadForNextSession = false
-        val token = controller.onCombadgePressed(allowNotificationRead) ?: controller.currentSessionToken()
+        val token = controller.onCombadgePressed()
+        sessionCleanupOwner.replace(token)
         if (token != null) {
             statusText.text = getString(R.string.assistant_listening)
             scheduleTimeout(token)
+        } else {
+            voiceSession.stop()
         }
     }
 
@@ -144,15 +153,25 @@ class AssistantActivity : Activity() {
     private fun scheduleTimeout(token: CombadgeController.SessionToken) {
         cancelTimeout()
         val newTimeout = Runnable {
-            if (controller.stopSession(token)) {
-                voiceSession.stop()
-                notificationReadForNextSession = false
+            if (!sessionCleanupOwner.owns(token)) {
+                return@Runnable
+            }
+            controller.stopSession(token)
+            if (finishOwnedSession(token)) {
                 statusText.text = getString(R.string.assistant_timeout)
             }
         }
         timeout = newTimeout
         mainHandler.postDelayed(newTimeout, SESSION_TIMEOUT_MS)
     }
+
+    private fun finishOwnedSession(token: CombadgeController.SessionToken): Boolean =
+        sessionCleanupOwner.finishIfOwned(token) {
+            cancelTimeout()
+            if (::voiceSession.isInitialized) {
+                voiceSession.stop()
+            }
+        }
 
     private fun buildContent() {
         val layout = LinearLayout(this).apply {
@@ -203,6 +222,7 @@ class AssistantActivity : Activity() {
             text = getString(R.string.stop_speaking)
             setOnClickListener {
                 if (::controller.isInitialized) {
+                    sessionCleanupOwner.clear()
                     controller.interrupt()
                     cancelTimeout()
                     if (::voiceSession.isInitialized) {
@@ -215,6 +235,8 @@ class AssistantActivity : Activity() {
         layout.addView(Button(this).apply {
             text = getString(R.string.assistant_close)
             setOnClickListener {
+                sessionCleanupOwner.clear()
+                cancelTimeout()
                 if (::controller.isInitialized) {
                     controller.interrupt()
                 }

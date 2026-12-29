@@ -12,8 +12,7 @@ private const val SYSTEM_PROMPT =
         "asterischi, emoji, emoticon, elenchi o link. Non usare la parola Computer nelle " +
         "risposte. Usa gli strumenti quando pertinenti e non aggiungere testo non necessario " +
         "intorno alla chiamata. Non inventare numeri di telefono o dati in tempo reale. " +
-        "Conserva il + iniziale quando è dettato. Usa read_latest_notification " +
-        "solo se allow_notification_read è true e l'utente chiede di leggere la notifica. " +
+        "Conserva il + iniziale quando è dettato. " +
         "Usa dial_phone soltanto per una richiesta esplicita di chiamata Phone con un numero " +
         "dettato nel comando. Usa open_signal_chat soltanto per una richiesta esplicita di Signal " +
         "con un numero E.164 dettato nel comando. Non aggiungere prefissi o cifre non dettate. " +
@@ -32,7 +31,7 @@ internal fun buildMistralRequest(
     .put("max_tokens", 512)
     .put("tool_choice", "auto")
     .put("parallel_tool_calls", false)
-    .put("tools", tools(context))
+    .put("tools", tools())
     .toString()
 
 internal fun buildMistralTextRequest(
@@ -56,8 +55,6 @@ private fun baseRequest(
     }
     val userContext = JSONObject()
         .put("command", normalizedCommand)
-        .put("has_pending_notification", context.hasPendingNotification)
-        .put("allow_notification_read", context.allowNotificationRead)
         .put("locale", context.locale)
     val messages = JSONArray()
         .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
@@ -92,17 +89,8 @@ private fun normalizeModel(model: String): String {
     return normalized
 }
 
-private fun tools(context: AssistantContext): JSONArray {
+private fun tools(): JSONArray {
     val tools = JSONArray()
-    if (context.allowNotificationRead && context.hasPendingNotification) {
-        tools.put(
-            tool(
-                "read_latest_notification",
-                "Legge ad alta voce l'ultima notifica non letta.",
-                JSONObject().put("type", "object").put("properties", JSONObject()),
-            ),
-        )
-    }
     return tools
         .put(
             tool(

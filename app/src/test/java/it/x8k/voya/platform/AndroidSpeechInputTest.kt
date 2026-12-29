@@ -7,8 +7,11 @@ import android.os.Bundle
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -381,6 +384,229 @@ class AndroidSpeechInputTest {
         assertTrue(events.isEmpty())
     }
 
+    @Test
+    fun entryFenceLatchRaceCannotOvertakeReplacement() {
+        val input = input()
+        val ownerA = Any()
+        val ownerB = Any()
+        val fenceA = AtomicBoolean(true)
+        val fenceChecks = AtomicInteger(0)
+        val outerFenceEntered = CountDownLatch(1)
+        val releaseOuterFence = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val pendingA = executor.submit {
+                startOwned(
+                    input,
+                    ownerA,
+                    {
+                        // Capture the outer result before pausing. Only this test instrumentation
+                        // blocks; the second call is the contracted atomic recheck under stateLock.
+                        val result = fenceA.get()
+                        if (fenceChecks.incrementAndGet() == 1) {
+                            outerFenceEntered.countDown()
+                            check(releaseOuterFence.await(5, TimeUnit.SECONDS))
+                        }
+                        result
+                    },
+                    "A",
+                )
+            }
+            assertTrue(outerFenceEntered.await(5, TimeUnit.SECONDS))
+
+            // B publishes while A is between its outer fence check and stateLock.
+            fenceA.set(false)
+            startOwned(input, ownerB, { true }, "B")
+            releaseOuterFence.countDown()
+            pendingA.get(5, TimeUnit.SECONDS)
+
+            looper.idle()
+
+            assertEquals(1, factory.createCalls)
+            val current = factory.controllers.single()
+            assertEquals(1, current.startCalls)
+            current.listeners.single().onResults(results("from B"))
+            looper.idle()
+            assertEquals(listOf("B:final:from B"), events)
+            assertEquals(2, fenceChecks.get())
+        } finally {
+            releaseOuterFence.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun ownedStartWithFalseEntryFenceLeavesCurrentOwnerUntouched() {
+        val input = input()
+        val currentOwner = EqualOwner("same")
+        val equalButDistinctOwner = EqualOwner("same")
+        startOwned(input, currentOwner, { true }, "B")
+        looper.runOneTask()
+        val current = factory.controllers.single()
+
+        startOwned(input, equalButDistinctOwner, { false }, "A")
+        input.stopOwned(equalButDistinctOwner)
+        looper.idle()
+
+        assertEquals(1, factory.createCalls)
+        assertEquals(0, current.stopCalls)
+        assertEquals(0, current.destroyCalls)
+        current.listeners.single().onResults(results("still current"))
+        looper.idle()
+        assertEquals(listOf("B:final:still current"), events)
+    }
+
+    @Test
+    fun staleOwnedStartDoesNotInvalidateReplacement() {
+        val input = input()
+        val ownerA = Any()
+        val ownerB = Any()
+        var fenceA = true
+        startOwned(input, ownerA, { fenceA }, "A")
+        startOwned(input, ownerB, { true }, "B")
+        fenceA = false
+
+        looper.idle()
+
+        assertEquals(1, factory.createCalls)
+        val current = factory.controllers.single()
+        current.listeners.single().onResults(results("from B"))
+        looper.idle()
+        assertEquals(listOf("B:final:from B"), events)
+    }
+
+    @Test
+    fun ownedStartRechecksFenceAtMainDispatch() {
+        val input = input()
+        var fence = true
+        startOwned(input, Any(), { fence }, "A")
+        fence = false
+
+        looper.idle()
+
+        assertEquals(0, factory.createCalls)
+        assertTrue(factory.hardwareEvents.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun ownedStopWithMismatchedOwnerCannotInvalidateOrStopB() {
+        val input = input()
+        val ownerA = Any()
+        val ownerB = Any()
+        startOwned(input, ownerB, { true }, "B")
+        looper.runOneTask()
+        val current = factory.controllers.single()
+        val listener = current.listeners.single()
+
+        input.stopOwned(ownerA)
+        listener.onPartialResults(results("partial B"))
+        listener.onResults(results("final B"))
+        looper.idle()
+
+        assertEquals(0, current.stopCalls)
+        assertEquals(0, current.destroyCalls)
+        assertEquals(
+            listOf("B:partial:partial B", "B:final:final B"),
+            events,
+        )
+    }
+
+    @Test
+    fun matchingOwnedStopInvalidatesAndStopsOnlyItsRequest() {
+        val input = input()
+        val owner = Any()
+        startOwned(input, owner, { true }, "A")
+        looper.runOneTask()
+        val current = factory.controllers.single()
+        val listener = current.listeners.single()
+
+        input.stopOwned(owner)
+        looper.idle()
+        listener.onResults(results("late A"))
+        looper.idle()
+
+        assertEquals(1, current.stopCalls)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun queuedOwnedStopRechecksOwnerAndGenerationBeforeStopping() {
+        val input = input()
+        val ownerA = Any()
+        val ownerB = Any()
+        startOwned(input, ownerA, { true }, "A")
+        input.stopOwned(ownerA)
+        startOwned(input, ownerB, { true }, "B")
+
+        looper.idle()
+
+        assertEquals(1, factory.createCalls)
+        val current = factory.controllers.single()
+        assertEquals(0, current.stopCalls)
+        current.listeners.single().onResults(results("new B"))
+        looper.idle()
+        assertEquals(listOf("B:final:new B"), events)
+    }
+
+    @Test
+    fun ownedCallbacksRecheckFenceAtMainDelivery() {
+        val input = input()
+        val owner = Any()
+        var fence = true
+        startOwned(input, owner, { fence }, "A")
+        looper.runOneTask()
+        val current = factory.controllers.single()
+        val listener = current.listeners.single()
+        listener.onPartialResults(results("partial"))
+        listener.onResults(results("final"))
+        fence = false
+
+        looper.idle()
+
+        assertTrue(events.isEmpty())
+        assertEquals(0, current.stopCalls)
+        input.stopOwned(owner)
+        looper.idle()
+        assertEquals(1, current.stopCalls)
+        input.close()
+        looper.idle()
+        assertEquals(1, current.destroyCalls)
+    }
+
+    @Test
+    fun ownedCallbackRejectedAfterTerminalClaimRemainsStoppable() {
+        val input = input()
+        val owner = Any()
+        var rejectDelivery = false
+        var deliveryFenceChecks = 0
+        val fence = {
+            if (rejectDelivery) {
+                deliveryFenceChecks += 1
+                deliveryFenceChecks != 2
+            } else {
+                true
+            }
+        }
+        startOwned(input, owner, fence, "A")
+        looper.runOneTask()
+        val current = factory.controllers.single()
+        rejectDelivery = true
+
+        current.listeners.single().onResults(results("rejected"))
+        looper.idle()
+
+        assertEquals(2, deliveryFenceChecks)
+        assertTrue(events.isEmpty())
+        assertEquals(0, current.stopCalls)
+        input.stopOwned(owner)
+        looper.idle()
+        assertEquals(1, current.stopCalls)
+        input.close()
+        looper.idle()
+        assertEquals(1, current.destroyCalls)
+    }
+
     private fun input(
         recognitionAvailable: () -> Boolean = { true },
     ) = AndroidSpeechInput(context, factory, recognitionAvailable)
@@ -393,9 +619,26 @@ class AndroidSpeechInputTest {
         )
     }
 
+    private fun startOwned(
+        input: AndroidSpeechInput,
+        owner: Any,
+        fence: () -> Boolean,
+        name: String,
+    ) {
+        input.startOwned(
+            owner = owner,
+            fence = fence,
+            onTranscript = { events += "$name:final:$it" },
+            onPartialTranscript = { events += "$name:partial:$it" },
+            onError = { events += "$name:error" },
+        )
+    }
+
     private fun results(value: String) = Bundle().apply {
         putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(value))
     }
+
+    private data class EqualOwner(val value: String)
 
     private class FakeRecognizerFactory : AndroidSpeechInput.RecognizerFactory {
         val controllers = mutableListOf<FakeRecognizerController>()

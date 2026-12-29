@@ -7,21 +7,10 @@ class DemoAssistantGatewayTest {
     private val gateway = DemoAssistantGateway()
 
     @Test
-    fun readsPendingNotificationOnlyInsideWindow() {
+    fun readCommandHasNoNotificationSideChannel() {
         assertEquals(
-            AssistantDirective.ReadLatestNotification,
-            gateway.interpret(
-                "leggi",
-                AssistantContext(hasPendingNotification = true, allowNotificationRead = true),
-            ),
-        )
-    }
-
-    @Test
-    fun deniesReadOutsideWindow() {
-        assertEquals(
-            AssistantDirective.Speak("Non c'è una notifica leggibile in questa sessione."),
-            gateway.interpret("leggi", AssistantContext(hasPendingNotification = true)),
+            AssistantDirective.Speak("Non ho capito il comando."),
+            gateway.interpret("leggi", AssistantContext()),
         )
     }
 
@@ -29,10 +18,7 @@ class DemoAssistantGatewayTest {
     fun createsPhoneCallDirective() {
         assertEquals(
             AssistantDirective.DialPhone("+393331234567"),
-            gateway.interpret(
-                "chiama +39 333 123 4567",
-                AssistantContext(hasPendingNotification = false),
-            ),
+            gateway.interpret("chiama +39 333 123 4567", AssistantContext()),
         )
     }
 
@@ -40,10 +26,7 @@ class DemoAssistantGatewayTest {
     fun createsSignalChatDirective() {
         assertEquals(
             AssistantDirective.OpenSignalChat("+393331234567"),
-            gateway.interpret(
-                "chiama su Signal +39 333 123 4567",
-                AssistantContext(hasPendingNotification = false),
-            ),
+            gateway.interpret("chiama su Signal +39 333 123 4567", AssistantContext()),
         )
     }
 
@@ -51,19 +34,13 @@ class DemoAssistantGatewayTest {
     fun rejectsLocalSignalNumber() {
         assertEquals(
             AssistantDirective.Speak(SignalLinkBuilder.INTERNATIONAL_NUMBER_MESSAGE),
-            gateway.interpret(
-                "chiama su Signal 02 1234 5678",
-                AssistantContext(hasPendingNotification = false),
-            ),
+            gateway.interpret("chiama su Signal 02 1234 5678", AssistantContext()),
         )
     }
 
     @Test
     fun asksForMissingNumber() {
-        val directive = gateway.interpret(
-            "chiama",
-            AssistantContext(hasPendingNotification = false),
-        )
+        val directive = gateway.interpret("chiama", AssistantContext())
 
         assertEquals(AssistantDirective.Speak("Dimmi il numero di telefono."), directive)
     }

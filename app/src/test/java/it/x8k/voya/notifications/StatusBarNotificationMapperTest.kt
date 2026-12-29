@@ -17,27 +17,66 @@ class StatusBarNotificationMapperTest {
     private val context = RuntimeEnvironment.getApplication()
 
     @Test
-    fun mapsStableIdAndPrefersBigText() {
+    fun mapsStableIdentityAppLabelAndPrefersBigText() {
         val statusBarNotification = statusBarNotification(
             notification(title = "  Signal  ", text = " Fallback ", bigText = "  Testo esteso  "),
         )
 
-        val mapped = StatusBarNotificationMapper.map(statusBarNotification)
+        val mapped = StatusBarNotificationMapper.map(statusBarNotification, "Signal")
 
-        assertEquals("org.thoughtcrime.securesms:7:1234", mapped?.id)
+        assertEquals(StatusBarNotificationMapper.identity(statusBarNotification).id, mapped?.id)
         assertEquals("org.thoughtcrime.securesms", mapped?.packageName)
+        assertEquals("Signal", mapped?.appLabel)
         assertEquals("Signal", mapped?.title)
         assertEquals("Testo esteso", mapped?.text)
         assertEquals(1234L, mapped?.postedAt)
     }
 
     @Test
-    fun fallsBackToContentText() {
+    fun identityUsesKeyOtherwisePackageAndId() {
+        assertEquals(
+            NotificationIdentity("pkg|7|tag|1000", "pkg"),
+            StatusBarNotificationMapper.identity("pkg", 7, "pkg|7|tag|1000"),
+        )
+        assertEquals(
+            NotificationIdentity("pkg:7", "pkg"),
+            StatusBarNotificationMapper.identity("pkg", 7, null),
+        )
+        assertEquals(
+            NotificationIdentity("pkg:7", "pkg"),
+            StatusBarNotificationMapper.identity("pkg", 7, " "),
+        )
+    }
+
+    @Test
+    fun identityDoesNotDependOnPostTime() {
+        val first = statusBarNotification(notification("Title", "Text"), postTime = 1234L)
+        val updated = statusBarNotification(notification("Title", "Updated"), postTime = 9999L)
+
+        assertEquals(
+            StatusBarNotificationMapper.identity(first),
+            StatusBarNotificationMapper.identity(updated),
+        )
+        assertEquals(9999L, StatusBarNotificationMapper.map(updated)?.postedAt)
+    }
+
+    @Test
+    fun fallsBackToContentTextAndPackageLabel() {
         val mapped = StatusBarNotificationMapper.map(
             statusBarNotification(notification(title = "Title", text = " Text ")),
         )
 
         assertEquals("Text", mapped?.text)
+        assertEquals("org.thoughtcrime.securesms", mapped?.appLabel)
+    }
+
+    @Test
+    fun blankBigTextFallsBackToFullContentText() {
+        val mapped = StatusBarNotificationMapper.map(
+            statusBarNotification(notification(title = " ", text = " Full content ", bigText = " ")),
+        )
+
+        assertEquals("Full content", mapped?.text)
     }
 
     @Test
@@ -65,7 +104,10 @@ class StatusBarNotificationMapperTest {
     }
 
     @Suppress("DEPRECATION")
-    private fun statusBarNotification(notification: Notification) = StatusBarNotification(
+    private fun statusBarNotification(
+        notification: Notification,
+        postTime: Long = 1234L,
+    ) = StatusBarNotification(
         "org.thoughtcrime.securesms",
         "org.thoughtcrime.securesms",
         7,
@@ -75,6 +117,6 @@ class StatusBarNotificationMapperTest {
         0,
         notification,
         Process.myUserHandle(),
-        1234L,
+        postTime,
     )
 }

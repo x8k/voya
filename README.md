@@ -1,6 +1,6 @@
 # Voya
 
-App Android per un assistente vocale in stile Gemini/Combadge. Mistral interpreta il comando e restituisce un'azione; **Voya valida ed esegue l'azione sul telefono**. Le chiamate richiedono sempre una conferma dell'utente.
+App Android per un assistente vocale in stile Gemini/Combadge. Mistral interpreta i comandi generali e restituisce un'azione; **Voya valida ed esegue l'azione sul telefono**. Le chiamate richiedono sempre una conferma dell'utente. Le notifiche attive e le letture specifiche sono invece gestite interamente in locale, senza inviarne il contenuto a Mistral.
 
 Versione corrente: **0.7.0** (versionCode **7**).
 
@@ -32,18 +32,17 @@ Dettagli nelle [regole di backup](app/src/main/res/xml/data_extraction_rules.xml
 
 1. L'utente preme il pulsante del badge oppure **Parla** nella notifica persistente.
 2. Voya acquisisce il routing audio e avvia l'ascolto. Nella sessione HFP/BVRA usa `startVoiceRecognition(device)`.
-3. Il trascritto viene inviato a Mistral con lingua e flag contestuali. Il contenuto della notifica non viene incluso.
-4. Mistral restituisce una risposta parlata, `dial_phone`, `open_signal_chat` oppure, solo se consentito, `read_latest_notification`. Voya accetta sia contenuto testuale semplice sia chunk `type=text`, ignorando reasoning e altri chunk non testuali.
-5. Voya valida nuovamente la direttiva e confronta Phone/Signal con intento e numero del comando originale. Un tool non coerente attiva una seconda richiesta senza tool; soltanto il testo risultante viene accettato. Il parlato viene sanificato e limitato a 280 caratteri; durante il TTS è possibile interromperlo con **Computer** o con il comando manuale. Phone e Signal mostrano una conferma prima di aprire l'app esterna.
+3. `VoiceCommandPolicy` distingue i comandi locali sulle notifiche dai comandi generali. Solo questi ultimi raggiungono Mistral, con comando e lingua: nessun flag o contenuto delle notifiche viene incluso.
+4. Mistral restituisce una risposta parlata, `dial_phone` oppure `open_signal_chat`. Voya accetta contenuto testuale semplice e chunk `type=text`, ignorando reasoning e altri chunk non testuali. Un eventuale tool legacy `read_latest_notification` viene rifiutato.
+5. Voya valida nuovamente la direttiva e confronta Phone/Signal con intento e numero del comando originale. Un tool non coerente attiva una seconda richiesta senza tool; soltanto il testo risultante viene accettato. Le normali risposte Mistral vengono sanificate e limitate a 280 caratteri; durante il TTS è possibile interromperle con **Computer** o con il comando manuale. Phone e Signal mostrano una conferma prima di aprire l'app esterna.
 
-### Dalla notifica verso il Combadge
+### Lettura locale delle notifiche
 
-1. Arriva una notifica e Voya la salva come non letta.
-2. Il badge emette il doppio segnale tramite il routing audio condiviso.
-3. Circa 500 ms dopo l'inizio del segnale si apre una finestra di 4 secondi.
-4. Se l'utente preme il pulsante entro la scadenza, la finestra viene consumata una sola volta e Voya ascolta.
-5. L'utente può chiedere di leggere la notifica. Mistral può selezionare il tool di lettura e Voya pronuncia il testo localmente tramite TTS, segnando la notifica come letta.
-6. Se il pulsante arriva dopo 4 secondi, o senza una notifica precedente, la lettura non viene abilitata.
+1. Il listener conserva fino a 20 notifiche attive con identità stabile (`StatusBarNotification.key`, fallback `package:id`), etichetta dell'app e stato di lettura. Aggiornamenti, rimozioni e riconciliazione alla riconnessione aggiornano lo stesso slot; il doppio segnale è dedicato soltanto alle nuove notifiche.
+2. **PTT + “leggimi le notifiche attive”** legge al massimo tre riepiloghi recenti, ciascuno con etichetta app e titolo, in sequenza e senza marcare nulla come letto. Non viene effettuata alcuna richiesta alla gateway Mistral.
+3. **PTT + “leggimi la notifica della e-mail”** cerca una corrispondenza univoca locale su etichetta app, titolo o package. Nessun risultato o più risultati producono lo stesso messaggio terminale privo di contenuto: nessun microfono di barge-in viene aperto e serve una nuova pressione PTT con una richiesta più specifica. Anche l'input testuale non può aggirare questo vincolo né riaprire la sessione terminata.
+4. Per una corrispondenza univoca, Voya pronuncia il contenuto completo in chunk sequenziali. La preparazione cattura uno snapshot immutabile: i piani `Ready` vengono pubblicati subito, mentre riepiloghi e contenuti usano un executor dedicato separato da quello Mistral e fence cooperativi. La pubblicazione ricontrolla token, esecuzione e validità/unicità dello snapshot originale, così interrupt e nuova PTT non attendono la formattazione e un piano obsoleto non può pubblicare contenuto sostituito. L'handoff conserva e ritira per identità la sola input lease del comando; il feedback terminale la ferma prima del TTS. La notifica viene segnata come letta soltanto dopo il `DONE` naturale dell'ultimo chunk e solo se identità, versione e univocità sono ancora validi. Se il cleanup esaurisce i limiti senza poter preservare il contenuto, Voya emette soltanto un messaggio terminale generico, richiede una nuova PTT, non pronuncia alcun chunk alterato e non segna la notifica come letta. Ogni campo viene validato e sanificato separatamente prima di essere unito, senza una seconda pulizia che possa formare markup tra i confini. Il testo sanificato deve conservare almeno una lettera o un numero: output vuoti o composti soltanto da separatori attivano il feedback terminale senza match e senza marking. I chunk non spezzano mai una coppia surrogate valida; surrogate non accoppiati rendono il contenuto incomplete e attivano lo stesso feedback terminale senza marking. Errori, stop, interruzioni, update o rimozioni non la segnano come letta.
+5. Contenuto, titolo e etichetta delle notifiche non entrano nelle richieste Mistral né in una cronologia di conversazione.
 
 ## Compilazione e installazione
 
@@ -60,9 +59,9 @@ La CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue test, bui
 
 ## Test automatici
 
-`./gradlew test` include test JVM e test Robolectric su API 35, compatibili con JDK 17. La suite copre il menu dei modelli con ID e prezzi, selezione e salvataggio, modelli custom, test di credenziale e modello selezionato, conservazione della selezione durante il refresh, sanitizzazione del parlato, interruzione vocale e manuale, contenuto Mistral a chunk, navigazione home, informazioni app, notifiche e conferme Phone/Signal, direttiva di lettura, mapper e store delle notifiche, permessi, blocco dell'assistente senza ruolo, endpoint e persistenza delle impostazioni. Le regressioni del comando verificano che una domanda generica non esegua un tool Phone errato, che un numero non dettato venga rifiutato, che gli argomenti Phone/Signal malformati attivino il fallback e che il fallback senza tool rifiuti ulteriori tool call. Errori di servizio e letture fuori finestra non vengono convertiti in fallback. I test dell'agent verificano path, Bearer token, payload Conversations con `stream:false` e `store:false`, sola lettura di `outputs[]` testuali, rifiuto di risposte malformate, ID vuoto senza HTTP e assenza di fallback Chat Completions o gestione agent; i test Robolectric coprono valori non salvati, persistenza, stato occupato e protezione della credenziale su endpoint modificato.
+`./gradlew test` include test JVM e test Robolectric su API 35, compatibili con JDK 17. La suite copre configurazione e modelli con ID e prezzi, selezione e salvataggio, modelli custom e refresh, test di credenziale e modello, sanitizzazione, interruzione vocale e manuale, contenuto Mistral a chunk, navigazione home, informazioni app, conferme Phone/Signal, permessi, endpoint e persistenza. I test dell'agent verificano path, Bearer token, payload Conversations con `stream:false` e `store:false`, sola lettura di `outputs[]` testuali, singolo scambio HTTP, cancellazione prima della connessione, risposte malformate, ID vuoto senza HTTP e assenza di fallback Chat Completions o gestione agent; i test Robolectric coprono valori non salvati, persistenza, stato occupato, ciclo di chiusura e protezione della credenziale su endpoint modificato. Per le notifiche verifica identità stabile, update/rimozione/riconciliazione, limite delle 20 entry, matching univoco, tre riepiloghi sequenziali, chunk senza troncamento con scanner lineari e cleanup limitato, feedback terminale senza marking quando il contenuto è incompleto, e marking soltanto dopo il `DONE` naturale finale. I test del controller verificano zero chiamate al provider per gli intent locali, feedback terminale senza barge-in e nuova PTT dopo ambiguità; quelli del sequencer coprono callback duplicati o tardivi, output sincroni, errori e catene rientranti con eccezioni. Test owner-aware verificano start e TTS obsoleti, stop tardivi e isolamento tra controller con output condiviso. Il fence `SessionCleanupOwner`, confinato al thread main, verifica cleanup terminale una sola volta e soppressione di callback o timeout obsoleti dopo una nuova PTT. Le regressioni Mistral conservano la validazione Phone/Signal e il fallback senza tool, verificano che il tool legacy di lettura sia rifiutato senza fallback e che flag o contenuto delle notifiche non compaiano nei payload.
 
-I test di `AndroidSpeechInput` coprono anche code start/stop/close, callback tardivi o duplicati, sostituzione del recognizer, errori di permesso/disponibilità e cleanup dopo fallimenti.
+I test di `AndroidSpeechInput` e `AndroidSpeechOutput` coprono anche code start/stop/close, callback tardivi o duplicati, sostituzione del recognizer, errori di permesso/disponibilità, cleanup dopo fallimenti e fence owner valutate all'allocazione e nel dispatch sul main looper. Le callback input rifiutate, anche dopo il claim terminale, lasciano lo stop dell'owner disponibile finché il cleanup hardware non viene eseguito; il sanitizer è verificato con 100.000 livelli di markup annidato, delimitatori non chiusi con timeout, seconda passata idempotente e divieto di marking per contenuto incompleto. Formatter e controller coprono anche un milione di delimitatori con timeout, preparazione asincrona senza blocco di interrupt o gateway, riverifica dello snapshot originale, soppressione di piani obsoleti e retirement per identità della sola input lease del comando.
 
 Questi test usano fake e non richiedono una chiave Mistral reale. Non dimostrano il funzionamento di Keystore/StrongBox, rete Mistral, microfono, TTS, Bluetooth o badge reale: per questi restano obbligatorie le prove su device in [`docs/MANUAL_TESTS.md`](docs/MANUAL_TESTS.md). La presenza di un test non dimostra che il run sia stato completato; l'esito va verificato nella CI del commit.
 
@@ -79,10 +78,10 @@ Riferimenti: [BluetoothHeadset](https://developer.android.com/reference/android/
 
 ## Privacy
 
-- Il comando testuale viene inviato direttamente all'endpoint Mistral configurato.
+- Il comando testuale dei comandi generali viene inviato direttamente all'endpoint Mistral configurato.
 - Il test agent invia soltanto un prompt fisso locale, senza notifiche, contatti o cronologia; il suo output resta testo e non viene mai mappato a azioni Android. `store:false` è verificato nel payload dei test, ma retention, logging, costi e comportamento live degli strumenti richiedono una verifica separata sull'account.
-- A Mistral arrivano `has_pending_notification` e `allow_notification_read`, non titolo o testo della notifica.
-- La lettura avviene localmente con Android TTS dopo un comando esplicito nella finestra consentita.
+- Gli intent espliciti sulle notifiche vengono risolti localmente con zero chiamate al provider Mistral. Titolo, testo ed etichetta app non entrano nei payload HTTP né in una cronologia di conversazione.
+- Le notifiche attive sono soltanto in memoria, con un massimo di 20 entry; non viene salvata una cronologia persistente dei contenuti letti.
 - Nessuna credenziale viene salvata nel repository o in chiaro nelle SharedPreferences.
 
 ## Limiti deliberati
@@ -94,19 +93,21 @@ Riferimenti: [BluetoothHeadset](https://developer.android.com/reference/android/
 - Per Phone il numero deve essere presente nel medesimo comando. Voya non usa rubrica, cronologia o memoria di conversazioni e non aggiunge prefissi non dettati.
   ToDo: Accedere alla rubrica, solo il nome del contatto va dato, Voya deve fare una richiesta di disambiguazione qualora ci siano più numeri, se no usare quello di default.
 - Senza uno strumento specifico, il prompt vieta di inventare dati in tempo reale. Questa istruzione non è una garanzia: le risposte live restano da collaudare.
-- Le notifiche sono in memoria e vanno perse alla morte del processo.
+- Le notifiche sono in memoria, limitate alle 20 più recenti e vanno perse alla morte del processo. Il matching usa etichetta app, titolo e package, mai il testo privato; una richiesta ambigua richiede una nuova PTT più specifica.
 - L'icona è una risorsa vettoriale originale in stile delta Starfleet, non il file ufficiale del marchio Star Trek.
 
 ## Cosa fa questa versione
 
-- Riceve le notifiche con `NotificationListenerService`, le sanifica e le conserva in memoria senza leggerle immediatamente.
-- Riproduce un doppio segnale sul canale voce e apre una finestra di **4 secondi** al termine del segnale.
-- Se il pulsante viene premuto entro quella finestra, abilita per una sola sessione la lettura dell'ultima notifica non letta.
-- Invia il comando a Mistral Chat Completions con function calling. Fuori dalla finestra, il tool `read_latest_notification` non viene offerto e la risposta viene comunque rifiutata se tenta di usarlo.
+- Riceve le notifiche con `NotificationListenerService` e conserva fino a 20 entry attive con identità stabile, etichetta app e stato di lettura; aggiornamenti, rimozioni e riconciliazione aggiornano lo stesso slot.
+- Riproduce un doppio segnale sul canale voce soltanto per una nuova notifica, senza finestre temporali o autorizzazioni di lettura.
+- Legge localmente al massimo tre riepiloghi delle notifiche attive con etichetta app e titolo, in sequenza e senza marcare nulla come letto.
+- Legge il contenuto completo soltanto per una corrispondenza univoca, a chunk sequenziali; la notifica viene segnata come letta soltanto dopo il `DONE` naturale finale. Errori, interruzioni, aggiornamenti, rimozioni o una nuova ambiguità invalidano l'operazione. Richieste assenti o ambigue chiudono la sessione e richiedono una nuova PTT.
+- Invia a Mistral Chat Completions soltanto i comandi generali, con function calling Phone/Signal. Il tool legacy `read_latest_notification` non viene offerto e, se restituito, è rifiutato senza fallback.
 - Prima di eseguire Phone o Signal, verifica che il comando contenga l'intento esplicito e un numero compatibile con quello restituito dal modello. L'esecuzione usa sempre il numero normalizzato estratto dal comando; per Phone questo preserva il `+` anche se il modello lo omette. Se il tool non è coerente o i suoi argomenti Phone/Signal non sono validi, ripete la richiesta con `tool_choice=none` e accetta soltanto una risposta testuale.
 - Omette `temperature` nelle richieste Chat Completions, così ogni modello usa il default supportato, inclusi i modelli reasoning Mistral 5.
-- Accetta comandi con o senza il prefisso **Computer**, per esempio `chiama +39 333 123 4567` oppure `leggi la notifica`.
-- Limita il parlato a testo semplice e conciso, al massimo due frasi e 280 caratteri, rimuovendo Markdown, URL, emoji ed emoticon prima del TTS. Durante la lettura, la parola **Computer** oppure il pulsante **Interrompi lettura** ferma il TTS; il riconoscimento per l'interruzione è attivo soltanto mentre Voya parla.
+- Accetta comandi con o senza il prefisso **Computer**, per esempio `chiama +39 333 123 4567` oppure `leggimi le notifiche attive`.
+- Limita le normali risposte Mistral a testo semplice e conciso, al massimo due frasi e 280 caratteri, rimuovendo Markdown, URL, emoji ed emoticon prima del TTS. Il contenuto delle notifiche viene sanificato una sola volta con cleanup a budget deterministico e verifica finale di stabilità, distribuito su chunk sequenziali da al massimo 279 caratteri, senza un'ulteriore sanificazione durante il dispatch né troncamento del testo complessivo. Se il cleanup esaurisce i limiti documentati, il contenuto viene marcato come incompleto: nessun chunk alterato viene pronunciato, un messaggio terminale generico richiede una nuova PTT e la notifica non viene segnata come letta. Durante la lettura, la parola **Computer** oppure il pulsante **Interrompi lettura** ferma il TTS; il riconoscimento per l'interruzione è attivo soltanto mentre Voya parla.
+- Distingue il completamento naturale della TTS (`DONE`) da errori (`ERROR`) e stop o sostituzioni (`STOPPED`), ignorando callback di utterance obsolete.
 - Isola ogni sessione di riconoscimento con un `SpeechRecognizer` dedicato: start, stop e close invalidano i callback precedenti, risultati finali ed errori sono accettati una sola volta e le risorse vengono rilasciate anche dopo un avvio non riuscito.
 - Per Phone apre `ACTION_DIAL` dopo conferma. Per Signal apre la chat `signal.me` dopo conferma; la chiamata Signal viene avviata manualmente dall'utente.
 - Usa `STREAM_VOICE_CALL` per TTS e segnali. Un router condiviso seleziona il dispositivo Bluetooth SCO/BLE e mantiene il routing finché esiste almeno un proprietario attivo.

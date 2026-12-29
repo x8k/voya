@@ -26,7 +26,7 @@ object DirectiveIntentPolicy {
     ): AssistantDirective? = when (directive) {
         is AssistantDirective.DialPhone -> validatedPhone(command, directive.number)
         is AssistantDirective.OpenSignalChat -> validatedSignal(command, directive.number)
-        else -> directive
+        is AssistantDirective.Speak -> directive
     }
 
     private fun validatedPhone(command: String, number: String): AssistantDirective.DialPhone? {

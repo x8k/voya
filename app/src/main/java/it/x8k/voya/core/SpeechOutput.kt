@@ -24,5 +24,34 @@ fun interface SpeechOutput {
         }
     }
 
+    fun speakOwned(
+        owner: Any,
+        fence: () -> Boolean,
+        text: String,
+        onStart: () -> Unit,
+        onComplete: (SpeechResult) -> Unit,
+    ) {
+        if (fence()) {
+            speakChecked(text, onStart, onComplete)
+        } else {
+            onComplete(SpeechResult.STOPPED)
+        }
+    }
+
+    /** Dispatches text already sanitized by the caller without applying cleanup again. */
+    fun speakSanitizedOwned(
+        owner: Any,
+        fence: () -> Boolean,
+        text: String,
+        onStart: () -> Unit,
+        onComplete: (SpeechResult) -> Unit,
+    ) {
+        speakOwned(owner, fence, text, onStart, onComplete)
+    }
+
+    fun stopOwned(owner: Any) {
+        stop()
+    }
+
     fun stop() = Unit
 }

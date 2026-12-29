@@ -53,18 +53,22 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 ## Flusso dalla notifica al Combadge
 
-- [ ] Con Combadge attivo, una nuova notifica produce due beep e nessun parlato immediato.
-- [ ] Circa 500 ms dopo l'inizio del segnale, e quindi al termine del doppio beep, si apre la finestra di 4 secondi.
-- [ ] Premendo il pulsante entro 4 secondi e dicendo “leggi la notifica”, Mistral riceve `allow_notification_read=true` e Voya legge localmente l'ultima notifica non letta.
-- [ ] La notifica letta risulta segnata come letta; una seconda richiesta di lettura non la rilegge.
-- [ ] Premendo dopo 4 secondi, il tool di lettura non è disponibile e Voya non legge la notifica.
-- [ ] Senza una notifica precedente, “leggi” non produce una lettura.
-- [ ] Una seconda pressione non riusa la finestra già consumata.
-- [ ] Una nuova notifica rinnova la finestra e sostituisce la precedente nello store.
-- [ ] Le notifiche dell'app Voya e i group summary sono ignorati.
-- [ ] Con Combadge fermo non partono alert; aprendo l'app resta visibile l'ultima notifica ricevuta.
-- [ ] Durante una richiesta live, Mistral riceve i due flag ma non titolo o testo della notifica.
-- [ ] Una notifica messaging reale espone titolo e testo attesi oppure viene annotato un limite del mapper.
+- [ ] Con Combadge attivo, una nuova notifica produce due beep e nessun parlato immediato; un update della stessa chiave non produce un secondo alert o un altro slot.
+- [ ] **PTT + “leggimi le notifiche attive”** legge al massimo tre riepiloghi più recenti con etichetta app e titolo, in sequenza, senza marcare nulla come letto e senza alcuna richiesta Mistral.
+- [ ] Con quattro o più notifiche attive soltanto le tre più recenti vengono riepilogate; update, rimozione e riconnessione del listener aggiornano l'elenco senza duplicati.
+- [ ] **PTT + “leggimi la notifica della e-mail”**, con una sola corrispondenza, legge titolo e contenuto completo a chunk senza troncare il testo; al termine naturale dell'ultimo chunk la notifica risulta letta.
+- [ ] **Interrompi lettura** durante un chunk ferma l'audio e non segna la notifica come letta; una nuova PTT funziona senza callback della lettura precedente.
+- [ ] Un update o una rimozione durante la lettura impedisce il marking del contenuto precedente; una nuova notifica che rende ambigua la query invalida altrettanto il marking.
+- [ ] Un update, una rimozione o una nuova corrispondenza durante la preparazione invalida lo snapshot originale: non viene pubblicato il contenuto precedente e non si segna nulla come letto; interrupt e nuova PTT restano reattivi anche con il gateway Mistral occupato.
+- [ ] Due notifiche compatibili con la stessa query producono lo stesso messaggio generico di una query senza risultati, senza rivelare contenuto o numero di match e senza aprire il microfono di barge-in.
+- [ ] Dopo il feedback terminale serve una nuova PTT; una PTT durante il feedback avvia una sessione nuova senza essere chiusa dal callback precedente.
+- [ ] Il `DONE` naturale del feedback terminale rilascia il routing audio e, in AssistantActivity, ferma la sessione BVRA una sola volta.
+- [ ] Dopo il feedback terminale anche l'input testuale non riapre la sessione né aggira l'obbligo di una nuova PTT; non cancella inoltre il watchdog o il cleanup del feedback ancora attivo.
+- [ ] Una frase malformata o negata sulle notifiche resta locale e non produce una richiesta Mistral.
+- [ ] Le notifiche dell'app Voya e i group summary sono ignorati; un update che svuota titolo e testo rimuove il contenuto precedente.
+- [ ] Con Combadge fermo non partono alert; aprendo l'app sono visibili le entry attive e le rimozioni aggiornano il riepilogo.
+- [ ] Durante un comando generale live, il payload Mistral non contiene flag, titolo, testo o etichetta delle notifiche.
+- [ ] Una notifica messaging reale espone titolo e testo completi attesi, inclusi contenuti oltre 4.000 caratteri; eventuali limiti del mapper vengono annotati.
 
 ## Comandi e chiamate
 
@@ -79,7 +83,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] “Che tempo fa a Milano” produce una risposta testuale/parlata e non apre alcuna conferma Phone o Signal.
 - [ ] “chiama” senza numero non inventa un numero e non apre il dialer; Voya richiede il numero oppure restituisce una risposta testuale.
 - [ ] Un tool Phone/Signal non coerente o con argomenti malformati attiva il fallback senza tool; nemmeno un secondo tool call viene eseguito.
-- [ ] Un errore HTTP durante il fallback e una lettura fuori finestra mostrano l'errore originale senza una terza richiesta.
+- [ ] Un errore HTTP durante il fallback mostra l'errore originale senza una terza richiesta; un tool legacy di lettura viene rifiutato senza fallback.
 - [ ] Una domanda generica produce una risposta parlata tramite Mistral.
 - [ ] Il comando testuale non richiede il permesso microfono; senza microfono resta disponibile **Interrompi lettura** e l'eventuale errore del riconoscimento non blocca il TTS.
 - [ ] Numeri corti, lettere e numeri oltre 15 cifre sono rifiutati.
@@ -87,11 +91,17 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 
 ## Parlato e interruzione
 
-- [ ] Una risposta con Markdown, asterischi, URL, emoji ed emoticon viene pronunciata senza leggere i marcatori; il testo resta conciso, con al massimo due frasi e 280 caratteri.
+- [ ] Una risposta Mistral con Markdown, asterischi, URL, emoji ed emoticon viene pronunciata senza leggere i marcatori; il testo resta conciso, con al massimo due frasi e 280 caratteri.
+- [ ] Durante il cleanup normale, il contenuto di una notifica conserva tutto il testo su più chunk da al massimo due frasi/279 caratteri ciascuno, senza troncamento complessivo e senza una seconda sanificazione durante il dispatch.
+- [ ] Caratteri supplementari validi attraversano i confini da 279 unità senza spezzare coppie surrogate né perdere testo; surrogate isolati, anche dentro markup che verrebbe rimosso, producono soltanto il feedback terminale di contenuto illeggibile, nuova PTT e nessun marking.
+- [ ] Una notifica i cui campi diventano vuoti o soli separatori dopo il cleanup, anche con corrispondenza package univoca, produce soltanto il feedback terminale senza barge-in; il `DONE` finale non la segna come letta.
+- [ ] Contenuto numerico Unicode come `²` e `Ⅳ` resta leggibile; la notifica viene segnata come letta soltanto dopo il `DONE` naturale finale.
+- [ ] Campi come app label `A`, titolo `<` e testo `B>` non formano markup attraverso i confini: tutto il contenuto sanificato, inclusa `B>`, viene pronunciato a chunk e il marking attende il `DONE` naturale finale.
+- [ ] Una notifica ostile con markup profondamente annidato o delimitatori non chiusi non causa ANR e caller, interrupt e nuova PTT restano reattivi durante la preparazione; se il cleanup esaurisce i limiti, viene pronunciato soltanto il messaggio generico di contenuto illeggibile, serve una nuova PTT, nessun chunk alterato viene letto e la notifica resta non letta.
 - [ ] Durante il TTS, dicendo “Computer” il parlato si ferma sia quando il riconoscimento restituisce un parziale sia quando restituisce soltanto il risultato finale.
 - [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando; prefissi diversi da `Computer` non attivano l'interruzione.
 - [ ] **Interrompi lettura** ferma TTS e riconoscimento senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano separati.
-- [ ] Callback vocali che arrivano dopo stop, timeout o cambio sessione non eseguono comandi.
+- [ ] Callback vocali che arrivano dopo stop, timeout o cambio sessione non eseguono comandi e non pronunciano chunk obsoleti.
 - [ ] Passaggi rapidi tra **Parla**, **Interrompi lettura** e **Chiudi sessione** non avviano comandi della sessione precedente né interrompono quella nuova, e non lasciano il microfono attivo dopo la chiusura.
 - [ ] Un errore di avvio del riconoscimento mostra un solo errore, rilascia il recognizer e non blocca il fallback manuale; una riapertura successiva non riceve callback della sessione precedente.
 - [ ] Un timeout precedente non termina una sessione più recente e un risultato Mistral accodato prima di un nuovo comando non viene dispatchato nella nuova sessione.
@@ -100,11 +110,12 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 ## Audio Bluetooth
 
 - [ ] Con il badge connesso, beep e TTS usano il dispositivo Bluetooth SCO/BLE, non il normale volume multimediale o cuffie cablate.
-- [ ] Il TTS usa `STREAM_VOICE_CALL` e il routing resta attivo fino a `onDone` o `onError`.
+- [ ] Il TTS usa `STREAM_VOICE_CALL` e il routing resta attivo fino a `onDone` naturale, `onError`, stop o sostituzione dell'utterance.
 - [ ] Il timeout di MainActivity, CombadgeService o AssistantActivity non interrompe un alert o un TTS con un altro proprietario attivo.
+- [ ] Un callback terminale, uno stop owned tardivo o un timeout obsoleto non rilascia il routing audio, il recognizer, il TTS o la sessione BVRA di una nuova PTT, nemmeno con un output condiviso tra controller.
 - [ ] Il rilascio dell'ultimo proprietario ripristina `MODE_NORMAL`.
 - [ ] Il pulsante **Parla** della notifica persistente avvia il riconoscimento.
-- [ ] **Interrompi lettura** dalla notifica ferma il TTS senza terminare il servizio; **Stop servizio** termina servizio e ascolto e annulla la finestra di lettura.
+- [ ] **Interrompi lettura** dalla notifica ferma il TTS senza terminare il servizio; **Stop servizio** termina servizio, ascolto e batch di lettura.
 - [ ] Il routing non interferisce con una chiamata Phone o Signal in corso; eventuali conflitti vengono annotati.
 
 ## Digital assistant app e badge
@@ -117,7 +128,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato.
 - [ ] **Interrompi lettura** ferma il TTS, chiama `stopVoiceRecognition` quando la sessione headset è attiva e rilascia il routing audio; **Chiudi sessione** termina anche l'activity.
 - [ ] Il fallback **Usa microfono del telefono** funziona senza badge.
-- [ ] Con schermo bloccato, l'attivazione non espone notifiche senza il comando esplicito nella finestra consentita.
+- [ ] Con schermo bloccato, l'attivazione non espone notifiche senza un comando esplicito gestito localmente.
 
 ## Icona e installazione
 
@@ -132,4 +143,4 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Identificare modello, profili Bluetooth e verificare se il pulsante invia realmente `AT+BVRA=1`.
 - [ ] Se non usa BVRA, mappare il suo evento proprietario a `CombadgeController.onCombadgePressed()` tramite un adapter dedicato.
 - [ ] Verificare latenza, riconnessione, batteria e comportamento con schermo spento.
-- [ ] Verificare i 4 secondi con il segnale reale e non soltanto con i test JVM.
+- [ ] Verificare con il badge reale riepiloghi, letture complete, feedback ambigui e interruzione durante i chunk, non soltanto con i test JVM.

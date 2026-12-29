@@ -6,11 +6,13 @@ import it.x8k.voya.assistant.MistralAssistantGatewayProvider
 import it.x8k.voya.assistant.MistralConfigurationManager
 import it.x8k.voya.assistant.SharedPreferencesMistralSettingsStore
 import it.x8k.voya.core.CallConfirmationRegistry
+import it.x8k.voya.core.DirectiveHandler
 import it.x8k.voya.core.InMemoryNotificationEventDispatcher
 import it.x8k.voya.core.InMemoryPendingNotificationStore
+import it.x8k.voya.core.LocalNotificationCommandProcessor
 import it.x8k.voya.core.NotificationCenter
-import it.x8k.voya.core.NotificationInteractionWindow
-import it.x8k.voya.core.DirectiveHandler
+import it.x8k.voya.core.NotificationCommandProcessor
+import it.x8k.voya.core.NotificationEvent
 import it.x8k.voya.core.SpeechOutput
 import it.x8k.voya.platform.AndroidKeystoreCredentialStore
 import it.x8k.voya.platform.AndroidSpeechOutput
@@ -25,7 +27,6 @@ class AppContainer(context: Context) {
     val store = InMemoryPendingNotificationStore()
     val dispatcher = InMemoryNotificationEventDispatcher()
     val notificationCenter = NotificationCenter(store, dispatcher, appContext.packageName)
-    val notificationWindow = NotificationInteractionWindow()
     val credentialStore = AndroidKeystoreCredentialStore(appContext)
     val settingsStore = SharedPreferencesMistralSettingsStore(appContext)
     val credentialEndpointStore = SharedPreferencesCredentialEndpointStore(appContext)
@@ -44,7 +45,18 @@ class AppContainer(context: Context) {
         CallConfirmationNotifier(appContext, callConfirmationRegistry)
     }
     val directiveHandlerFactory: (SpeechOutput) -> DirectiveHandler by lazy {
-        { output -> AppDirectiveHandler(store, output, callRequestNotifier) }
+        { output -> AppDirectiveHandler(output, callRequestNotifier) }
+    }
+    val notificationProcessorFactory: (SpeechOutput) -> NotificationCommandProcessor by lazy {
+        { output ->
+            LocalNotificationCommandProcessor(
+                store = store,
+                output = output,
+                onRead = { stored ->
+                    dispatcher.dispatch(NotificationEvent.Updated(stored.notification))
+                },
+            )
+        }
     }
 }
 
