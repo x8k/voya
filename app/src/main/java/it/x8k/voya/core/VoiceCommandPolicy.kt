@@ -2,6 +2,7 @@ package it.x8k.voya.core
 
 sealed interface VoiceCommand {
     data class Assistant(val command: String) : VoiceCommand
+    data class Search(val query: String) : VoiceCommand
     data object RequestCommand : VoiceCommand
     data object ReadActiveNotifications : VoiceCommand
     data class ReadNotification(val query: String) : VoiceCommand
@@ -18,7 +19,28 @@ class VoiceCommandPolicy {
             WakeWordResult.Empty -> return VoiceCommand.RequestCommand
             WakeWordResult.Missing -> transcript.trim()
         }
-        return localNotificationCommand(command) ?: VoiceCommand.Assistant(command)
+        return searchCommand(command)
+            ?: localNotificationCommand(command)
+            ?: VoiceCommand.Assistant(command)
+    }
+
+    private fun searchCommand(command: String): VoiceCommand? {
+        val trimmed = command.trim()
+        val match = SEARCH_PREFIX.find(trimmed) ?: return null
+        val queryStart = match.range.last + 1
+        if (queryStart < trimmed.length &&
+            (trimmed[queryStart].isLetterOrDigit() || trimmed[queryStart] == '_')
+        ) {
+            return null
+        }
+        val query = trimmed.substring(queryStart)
+            .trimStart { it.isWhitespace() || it == ':' || it == ',' || it == ';' }
+            .trim()
+        return if (query.any { it.isLetterOrDigit() }) {
+            VoiceCommand.Search(query)
+        } else {
+            VoiceCommand.RequestCommand
+        }
     }
 
     private fun localNotificationCommand(command: String): VoiceCommand? {
@@ -50,6 +72,7 @@ class VoiceCommandPolicy {
     }
 
     private companion object {
+        val SEARCH_PREFIX = Regex("^(?:cerca|search)", RegexOption.IGNORE_CASE)
         val LIST_ACTIVE = Regex("^(?:leggi|leggimi)\\s+le\\s+notifiche\\s+attive$")
         val READ_SINGULAR = Regex("^(?:leggi|leggimi)\\s+la\\s+notifica(?:\\s+(.*))?$")
         val READ_PLURAL = Regex("^(?:leggi|leggimi)\\s+le\\s+notifiche\\s+(.+)$")

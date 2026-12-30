@@ -25,6 +25,7 @@ class CombadgeService : Service() {
     private lateinit var controller: CombadgeController
     private lateinit var ioExecutor: ExecutorService
     private lateinit var notificationExecutor: ExecutorService
+    private lateinit var searchExecutor: ExecutorService
     private var foreground = false
     private val applicationContainer by lazy {
         (application as VoyaApplication).container
@@ -45,6 +46,7 @@ class CombadgeService : Service() {
         speechInput = AndroidSpeechInput(this)
         ioExecutor = Executors.newSingleThreadExecutor()
         notificationExecutor = Executors.newSingleThreadExecutor()
+        searchExecutor = Executors.newSingleThreadExecutor()
         val mainExecutor = Executor { command -> mainHandler.post(command) }
         controller = CombadgeController(
             speechInput = speechInput,
@@ -56,6 +58,7 @@ class CombadgeService : Service() {
             ioExecutor = ioExecutor,
             notificationExecutor = notificationExecutor,
             callbackExecutor = mainExecutor,
+            searchExecutor = searchExecutor,
             terminalSessionListener = { token ->
                 mainHandler.post { finishOwnedSession(token) }
             },
@@ -116,6 +119,7 @@ class CombadgeService : Service() {
         speechInput.close()
         ioExecutor.shutdownNow()
         notificationExecutor.shutdownNow()
+        searchExecutor.shutdownNow()
         foreground = false
         isRunning = false
         super.onDestroy()

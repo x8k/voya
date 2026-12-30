@@ -80,7 +80,7 @@ class CombadgeControllerTest {
     }
 
     @Test
-    fun partialWakeWordStopsSpeechAndFinalTranscriptBecomesCommand() {
+    fun partialWakeWordStopsSpeechAndAutomaticPhoneFollowUpRequiresPtt() {
         val controller = controller(commandGateway())
         controller.onTranscript("stato")
         assertEquals(1, speechInput.bargeInStarts)
@@ -92,7 +92,11 @@ class CombadgeControllerTest {
 
         assertEquals(2, gatewayCalls)
         assertEquals("chiama 0212345678", lastCommand)
-        assertEquals(AssistantDirective.DialPhone("0212345678"), directives.last())
+        assertEquals(
+            listOf(AssistantDirective.Speak("Risposta da interrompere")),
+            directives,
+        )
+        assertEquals("Per Phone o Signal, premi PTT.", speechOutput.spoken.last())
     }
 
     @Test
@@ -105,6 +109,8 @@ class CombadgeControllerTest {
         assertEquals(1, speechOutput.stopCalls)
         assertEquals(2, gatewayCalls)
         assertEquals("chiama 0212345678", lastCommand)
+        assertTrue(directives.none { it is AssistantDirective.DialPhone })
+        assertEquals("Per Phone o Signal, premi PTT.", speechOutput.spoken.last())
     }
 
     @Test

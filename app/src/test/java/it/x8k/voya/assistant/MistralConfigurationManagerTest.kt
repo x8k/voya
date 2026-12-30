@@ -43,6 +43,36 @@ class MistralConfigurationManagerTest {
     }
 
     @Test
+    fun readsNormalizedSearchAgentWithEndpointBoundCredential() {
+        settingsStore.settings = MistralSettings(websearchAgentId = "  ag_123  ")
+        credentialStore.credential = "secret"
+        endpointStore.endpoint = MistralSettings.DEFAULT_ENDPOINT
+
+        val configuration = manager.readSearchConfiguration()
+
+        assertEquals(MistralSettings.DEFAULT_ENDPOINT, configuration.endpoint)
+        assertEquals("ag_123", configuration.agentId)
+        assertEquals("secret", configuration.apiKey)
+    }
+
+    @Test
+    fun blankSearchAgentFailsLocallyWithoutDisablingOrdinaryChat() {
+        settingsStore.settings = MistralSettings(websearchAgentId = "   ")
+        credentialStore.credential = "secret"
+        endpointStore.endpoint = MistralSettings.DEFAULT_ENDPOINT
+
+        val error = assertThrows(AssistantException::class.java) {
+            manager.readSearchConfiguration()
+        }
+
+        assertTrue(error.userMessage.orEmpty().contains("ID"))
+        assertEquals(0, credentialStore.readCount)
+        val gateway = manager.readGateway()
+        assertEquals(MistralSettings.DEFAULT_MODEL_ID, gateway.modelId)
+        assertEquals(1, credentialStore.readCount)
+    }
+
+    @Test
     fun equivalentCanonicalEndpointUsesBoundCredential() {
         settingsStore.settings = MistralSettings(
             endpoint = "HTTPS://API.MISTRAL.AI:443/v1/chat/completions",
@@ -71,12 +101,17 @@ class MistralConfigurationManagerTest {
 
     @Test
     fun mismatchedEndpointFailsClosedBeforeCredentialRead() {
+        settingsStore.settings = MistralSettings(websearchAgentId = "ag_123")
         credentialStore.credential = "secret"
         endpointStore.endpoint = "https://example.eu/v1/chat/completions"
 
         val error = assertThrows(AssistantException::class.java) { manager.readGateway() }
+        val searchError = assertThrows(AssistantException::class.java) {
+            manager.readSearchConfiguration()
+        }
 
         assertTrue(error.userMessage.orEmpty().contains("endpoint"))
+        assertTrue(searchError.userMessage.orEmpty().contains("endpoint"))
         assertEquals(0, credentialStore.readCount)
     }
 

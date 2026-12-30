@@ -16,6 +16,8 @@ class CombadgeController(
     private val ioExecutor: Executor,
     private val notificationExecutor: Executor,
     private val callbackExecutor: Executor,
+    private val searchExecutor: Executor = ioExecutor,
+    private val conversationHistory: ConversationHistory = ConversationHistory(),
     private val terminalSessionListener: (SessionToken) -> Unit = {},
 ) {
     class SessionToken internal constructor(internal val id: Long) {
@@ -26,6 +28,8 @@ class CombadgeController(
     }
 
     private data class NotificationLease(val token: SessionToken, val execution: Long)
+
+    private data class SearchExchange(val query: String, val answer: String)
 
     private data class StateSnapshot(
         val version: Long = 0L,
@@ -395,6 +399,7 @@ class CombadgeController(
     }
 
     private fun startSessionLocked(actions: PendingActions): SessionToken {
+        stateSnapshot.currentSession?.let(conversationHistory::clear)
         val token = SessionToken(sessionSequence.incrementAndGet())
         publishLocked {
             it.copy(
@@ -464,6 +469,7 @@ class CombadgeController(
                     it.copy(speechGeneration = it.speechGeneration + 1)
                 }
             }
+            stateSnapshot.currentSession?.let(conversationHistory::clear)
             val newToken = SessionToken(sessionSequence.incrementAndGet())
             publishLocked { it.copy(currentSession = newToken) }
             handleTranscriptLocked(transcript, newToken, actions)
@@ -473,10 +479,12 @@ class CombadgeController(
         return token
     }
 
+    /** Automatic barge-in is speak-only; fresh PTT and direct text retain full commands. */
     private fun handleTranscriptLocked(
         transcript: String,
         token: SessionToken,
         actions: PendingActions,
+        automaticFollowUp: Boolean = false,
     ): Boolean {
         if (stateSnapshot.currentSession != token) {
             return false
@@ -489,7 +497,25 @@ class CombadgeController(
                 val requestGeneration = stateSnapshot.speechGeneration
                 actions.add {
                     cancelNotificationProcessor(notificationExecution)
-                    interpret(command.command, token, requestGeneration)
+                    interpret(
+                        command.command,
+                        token,
+                        requestGeneration,
+                        speakOnly = automaticFollowUp,
+                    )
+                }
+                false
+            }
+            is VoiceCommand.Search -> {
+                val requestGeneration = stateSnapshot.speechGeneration
+                actions.add {
+                    cancelNotificationProcessor(notificationExecution)
+                    interpretSearch(
+                        command.query,
+                        token,
+                        requestGeneration,
+                        notificationExecution,
+                    )
                 }
                 false
             }
@@ -501,25 +527,56 @@ class CombadgeController(
                 }
                 false
             }
-            VoiceCommand.ReadActiveNotifications -> presentNotificationPreparationLocked(
-                notificationProcessor.prepareActiveNotifications(),
-                token,
-                notificationExecution,
-                actions,
-            )
-            is VoiceCommand.ReadNotification -> presentNotificationPreparationLocked(
-                notificationProcessor.prepareReadNotification(command.query),
-                token,
-                notificationExecution,
-                actions,
-            )
-            VoiceCommand.InvalidNotification -> executeNotificationPlanLocked(
-                notificationProcessor.invalidNotification(),
-                token,
-                notificationExecution,
-                actions,
-            )
+            VoiceCommand.ReadActiveNotifications -> {
+                if (automaticFollowUp) {
+                    rejectAutomaticNotificationLocked(token, notificationExecution, actions)
+                } else {
+                    presentNotificationPreparationLocked(
+                        notificationProcessor.prepareActiveNotifications(),
+                        token,
+                        notificationExecution,
+                        actions,
+                    )
+                }
+            }
+            is VoiceCommand.ReadNotification -> {
+                if (automaticFollowUp) {
+                    rejectAutomaticNotificationLocked(token, notificationExecution, actions)
+                } else {
+                    presentNotificationPreparationLocked(
+                        notificationProcessor.prepareReadNotification(command.query),
+                        token,
+                        notificationExecution,
+                        actions,
+                    )
+                }
+            }
+            VoiceCommand.InvalidNotification -> {
+                if (automaticFollowUp) {
+                    rejectAutomaticNotificationLocked(token, notificationExecution, actions)
+                } else {
+                    executeNotificationPlanLocked(
+                        notificationProcessor.invalidNotification(),
+                        token,
+                        notificationExecution,
+                        actions,
+                    )
+                }
+            }
         }
+    }
+
+    private fun rejectAutomaticNotificationLocked(
+        token: SessionToken,
+        notificationExecution: Long,
+        actions: PendingActions,
+    ): Boolean {
+        val requestGeneration = stateSnapshot.speechGeneration
+        actions.add {
+            cancelNotificationProcessor(notificationExecution)
+            speak("Per leggere le notifiche, premi PTT.", token, requestGeneration)
+        }
+        return false
     }
 
     /** Ready plans publish now; only immutable snapshots are deferred with their input lease. */
@@ -658,6 +715,7 @@ class CombadgeController(
 
     private fun stopInternalLocked(stopSharedOutput: Boolean, actions: PendingActions) {
         val snapshot = stateSnapshot
+        snapshot.currentSession?.let(conversationHistory::clear)
         val wasSpeaking = snapshot.speaking
         val generation = snapshot.speechGeneration + 1
         val notificationExecution = snapshot.notificationSequence + 1L
@@ -941,6 +999,7 @@ class CombadgeController(
             }
             val clearedGeneration = generation + 1
             val clearedExecution = notificationExecution + 1L
+            conversationHistory.clear(token)
             publishLocked {
                 it.copy(
                     currentSession = null,
@@ -969,10 +1028,126 @@ class CombadgeController(
         }
     }
 
+    private fun interpretSearch(
+        query: String,
+        token: SessionToken,
+        requestGeneration: Int,
+        notificationExecution: Long,
+    ) {
+        searchExecutor.execute {
+            if (!isCurrentSearchRequest(token, requestGeneration, notificationExecution)) {
+                return@execute
+            }
+            val request = SearchRequest(
+                query = query.trim(),
+                history = conversationHistory.snapshot(token, ConversationMode.SEARCH),
+            )
+            try {
+                if (!isCurrentSearchRequest(token, requestGeneration, notificationExecution)) {
+                    return@execute
+                }
+                val answer = gatewayProvider.search(request)
+                val sanitized = SpeechTextSanitizer.sanitize(answer)
+                if (!isCurrentSearchRequest(token, requestGeneration, notificationExecution)) {
+                    return@execute
+                }
+                if (sanitized.isEmpty()) {
+                    dispatchSearchText(
+                        "L'agent di ricerca non ha restituito una risposta leggibile.",
+                        token,
+                        requestGeneration,
+                        notificationExecution,
+                        exchange = null,
+                    )
+                } else {
+                    dispatchSearchText(
+                        sanitized,
+                        token,
+                        requestGeneration,
+                        notificationExecution,
+                        SearchExchange(request.query, answer.trim()),
+                    )
+                }
+            } catch (error: AssistantException) {
+                if (!isCurrentSearchRequest(token, requestGeneration, notificationExecution)) {
+                    return@execute
+                }
+                val fallback = "Il servizio di ricerca Mistral non è raggiungibile."
+                val message = SpeechTextSanitizer.sanitize(error.userMessage ?: fallback)
+                    .ifEmpty { fallback }
+                dispatchSearchText(
+                    message,
+                    token,
+                    requestGeneration,
+                    notificationExecution,
+                    exchange = null,
+                )
+            }
+        }
+    }
+
+    private fun isCurrentSearchRequest(
+        token: SessionToken,
+        requestGeneration: Int,
+        notificationExecution: Long,
+    ): Boolean {
+        val snapshot = stateSnapshot
+        return snapshot.currentSession == token &&
+            snapshot.speechGeneration == requestGeneration &&
+            snapshot.notificationSequence == notificationExecution &&
+            !snapshot.awaitingFreshPtt
+    }
+
+    /** Agent output is already sanitized and always bypasses directive parsing and handling. */
+    private fun dispatchSearchText(
+        text: String,
+        token: SessionToken,
+        requestGeneration: Int,
+        notificationExecution: Long,
+        exchange: SearchExchange?,
+    ) {
+        callbackExecutor.execute {
+            val actions = PendingActions()
+            try {
+                batchActions(actions) {
+                    synchronized(stateLock) {
+                        if (!isCurrentSearchRequest(
+                                token,
+                                requestGeneration,
+                                notificationExecution,
+                            )
+                        ) {
+                            return@synchronized
+                        }
+                        if (exchange != null) {
+                            conversationHistory.append(
+                                token,
+                                ConversationMode.SEARCH,
+                                ConversationTurn(ConversationRole.USER, exchange.query),
+                                ConversationTurn(ConversationRole.ASSISTANT, exchange.answer),
+                            )
+                        }
+                        speakWithBargeInLocked(
+                            text = text,
+                            token = token,
+                            onStart = {},
+                            onComplete = {},
+                            actions = actions,
+                            sanitize = false,
+                        )
+                    }
+                }
+            } finally {
+                actions.run()
+            }
+        }
+    }
+
     private fun interpret(
         command: String,
         token: SessionToken,
         requestGeneration: Int,
+        speakOnly: Boolean = false,
     ) {
         ioExecutor.execute {
             if (!isCurrentRequest(token, requestGeneration)) {
@@ -983,7 +1158,7 @@ class CombadgeController(
                 if (!isCurrentRequest(token, requestGeneration)) {
                     return@execute
                 }
-                dispatch(directive, token, requestGeneration)
+                dispatch(directive, token, requestGeneration, speakOnly)
             } catch (error: AssistantException) {
                 if (isCurrentRequest(token, requestGeneration)) {
                     speak(
@@ -1006,6 +1181,7 @@ class CombadgeController(
         directive: AssistantDirective,
         token: SessionToken,
         requestGeneration: Int,
+        speakOnly: Boolean,
     ) {
         callbackExecutor.execute {
             val actions = PendingActions()
@@ -1017,7 +1193,11 @@ class CombadgeController(
                         }
                         // Preserve atomic directive validation. sessionSpeechOutput batches its raw
                         // owned dispatch into [actions], which runs after this lock is released.
-                        directiveHandler.handle(directive)
+                        if (speakOnly && directive !is AssistantDirective.Speak) {
+                            sessionSpeechOutput.speak("Per Phone o Signal, premi PTT.")
+                        } else {
+                            directiveHandler.handle(directive)
+                        }
                     }
                 }
             } finally {
@@ -1171,7 +1351,12 @@ class CombadgeController(
                         bargeInTriggered = false,
                     )
                 }
-                handleTranscriptLocked(transcript, lease.token, actions)
+                handleTranscriptLocked(
+                    transcript,
+                    lease.token,
+                    actions,
+                    automaticFollowUp = true,
+                )
             } else {
                 // A non-command final result only replaces the recognizer, not the TTS epoch.
                 publishLocked(advanceVersion = false) {

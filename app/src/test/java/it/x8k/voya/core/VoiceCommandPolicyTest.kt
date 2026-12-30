@@ -73,6 +73,58 @@ class VoiceCommandPolicyTest {
     }
 
     @Test
+    fun explicitSearchSupportsItalianAndEnglishWithOptionalWakeWord() {
+        assertEquals(
+            VoiceCommand.Search("meteo a Milano"),
+            policy.evaluate("Computer CERCA meteo a Milano"),
+        )
+        assertEquals(
+            VoiceCommand.Search("Mistral API"),
+            policy.evaluate("search Mistral API"),
+        )
+    }
+
+    @Test
+    fun explicitSearchWinsOverNotificationKeywordButLocalReadStaysLocal() {
+        assertEquals(
+            VoiceCommand.Search("notifiche Android"),
+            policy.evaluate("cerca notifiche Android"),
+        )
+        assertEquals(
+            VoiceCommand.ReadActiveNotifications,
+            policy.evaluate("leggimi le notifiche attive"),
+        )
+    }
+
+    @Test
+    fun punctuatedSearchPrefixesNeverFallThroughToOrdinaryChat() {
+        assertEquals(
+            VoiceCommand.Search("Mistral API"),
+            policy.evaluate("search: Mistral API"),
+        )
+        assertEquals(
+            VoiceCommand.Search("meteo"),
+            policy.evaluate("cerca: meteo"),
+        )
+        assertEquals(
+            VoiceCommand.Search("Mistral API"),
+            policy.evaluate("search, Mistral API"),
+        )
+        assertEquals(VoiceCommand.RequestCommand, policy.evaluate("search:"))
+        assertEquals(VoiceCommand.RequestCommand, policy.evaluate("cerca ???"))
+    }
+
+    @Test
+    fun blankSearchAsksForCommandAndSearchSubstringStaysOrdinaryChat() {
+        assertEquals(VoiceCommand.RequestCommand, policy.evaluate("cerca   "))
+        assertEquals(VoiceCommand.RequestCommand, policy.evaluate("search"))
+        assertEquals(
+            VoiceCommand.Assistant("searching Mistral"),
+            policy.evaluate("searching Mistral"),
+        )
+    }
+
+    @Test
     fun blankCommandAsksForCommand() {
         assertEquals(VoiceCommand.RequestCommand, policy.evaluate("   "))
         assertEquals(VoiceCommand.RequestCommand, policy.evaluate("Computer"))
