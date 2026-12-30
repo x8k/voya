@@ -32,6 +32,7 @@ class AssistantActivity : Activity() {
     private lateinit var controller: CombadgeController
     private lateinit var ioExecutor: ExecutorService
     private lateinit var notificationExecutor: ExecutorService
+    private lateinit var searchExecutor: ExecutorService
     private lateinit var statusText: TextView
     private var pendingPermissionAction: (() -> Unit)? = null
     private var timeout: Runnable? = null
@@ -92,6 +93,7 @@ class AssistantActivity : Activity() {
             voiceSession.close()
             ioExecutor.shutdownNow()
             notificationExecutor.shutdownNow()
+            searchExecutor.shutdownNow()
         }
         super.onDestroy()
     }
@@ -101,6 +103,7 @@ class AssistantActivity : Activity() {
         voiceSession = HeadsetVoiceSession(this, container.bluetoothAudioRouter)
         ioExecutor = Executors.newSingleThreadExecutor()
         notificationExecutor = Executors.newSingleThreadExecutor()
+        searchExecutor = Executors.newSingleThreadExecutor()
         val mainExecutor = Executor { command -> runOnUiThread(command) }
         controller = CombadgeController(
             speechInput = speechInput,
@@ -112,6 +115,7 @@ class AssistantActivity : Activity() {
             ioExecutor = ioExecutor,
             notificationExecutor = notificationExecutor,
             callbackExecutor = mainExecutor,
+            searchExecutor = searchExecutor,
             terminalSessionListener = { token ->
                 mainHandler.post { finishOwnedSession(token) }
             },

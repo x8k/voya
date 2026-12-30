@@ -1,6 +1,8 @@
 package it.x8k.voya.assistant
 
 import it.x8k.voya.core.AssistantException
+import it.x8k.voya.core.ConversationRole
+import it.x8k.voya.core.ConversationTurn
 import it.x8k.voya.core.MistralSettings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,13 +11,20 @@ interface MistralConversationClient {
     fun ask(agentId: String, prompt: String): String
 }
 
+interface MistralRuntimeSearchClient {
+    fun search(agentId: String, query: String, history: List<ConversationTurn>): String
+}
+
 class MistralConversationService(
     endpoint: String,
     private val apiKey: String,
-) : MistralConversationClient {
+) : MistralConversationClient, MistralRuntimeSearchClient {
     private val endpoint = MistralEndpoint.validate(endpoint)
 
-    override fun ask(agentId: String, prompt: String): String {
+    override fun ask(agentId: String, prompt: String): String =
+        search(agentId, prompt, emptyList())
+
+    override fun search(agentId: String, query: String, history: List<ConversationTurn>): String {
         val normalizedAgentId = MistralSettings.normalizeWebsearchAgentId(agentId)
         if (normalizedAgentId.isEmpty()) {
             throw AssistantException(
@@ -23,21 +32,28 @@ class MistralConversationService(
                 "Configura l'ID dell'agent di ricerca nella pagina Configurazione.",
             )
         }
-        val normalizedPrompt = prompt.trim()
-        if (normalizedPrompt.isEmpty()) {
+        val normalizedQuery = query.trim()
+        if (normalizedQuery.isEmpty()) {
             throw AssistantException(
                 "Missing Mistral conversation input",
                 "Inserisci un testo da inviare all'agent.",
             )
         }
-        val input = JSONObject()
-            .put("object", "entry")
-            .put("type", "message.input")
-            .put("role", "user")
-            .put("content", normalizedPrompt)
+        val inputs = JSONArray()
+        history.forEach { turn ->
+            val text = turn.text.trim()
+            if (text.isEmpty()) {
+                throw AssistantException(
+                    "Invalid Mistral conversation history",
+                    "La cronologia della ricerca contiene un messaggio vuoto.",
+                )
+            }
+            inputs.put(conversationEntry(turn.role, text))
+        }
+        inputs.put(conversationEntry(ConversationRole.USER, normalizedQuery))
         val request = JSONObject()
             .put("agent_id", normalizedAgentId)
-            .put("inputs", JSONArray().put(input))
+            .put("inputs", inputs)
             .put("stream", false)
             .put("store", false)
         val raw = MistralHttp.request(
@@ -46,6 +62,22 @@ class MistralConversationService(
             body = request.toString(),
         )
         return responseText(raw)
+    }
+
+    private fun conversationEntry(role: ConversationRole, text: String): JSONObject {
+        val entryRole = when (role) {
+            ConversationRole.USER -> "user"
+            ConversationRole.ASSISTANT -> "assistant"
+        }
+        val entryType = when (role) {
+            ConversationRole.USER -> "message.input"
+            ConversationRole.ASSISTANT -> "message.output"
+        }
+        return JSONObject()
+            .put("object", "entry")
+            .put("type", entryType)
+            .put("role", entryRole)
+            .put("content", text)
     }
 
     private fun responseText(payload: String): String {

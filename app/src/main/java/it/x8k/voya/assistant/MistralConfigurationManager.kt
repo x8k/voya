@@ -12,6 +12,12 @@ data class MistralGatewayConfiguration(
     val apiKey: String,
 )
 
+data class MistralSearchConfiguration(
+    val endpoint: String,
+    val agentId: String,
+    val apiKey: String,
+)
+
 class MistralConfigurationManager(
     private val settingsStore: MistralSettingsStore,
     private val credentialStore: CredentialStore,
@@ -28,6 +34,25 @@ class MistralConfigurationManager(
         }
         MistralGatewayConfiguration(endpoint, settings.modelId, apiKey)
     }
+
+    fun readSearchConfiguration(fence: () -> Unit = {}): MistralSearchConfiguration =
+        synchronized(configurationLock) {
+            fence()
+            val settings = settingsStore.load()
+            val endpoint = MistralEndpoint.validate(settings.endpoint)
+            val agentId = MistralSettings.normalizeWebsearchAgentId(settings.websearchAgentId)
+            if (agentId.isEmpty()) {
+                throw AssistantException(
+                    "Missing Mistral websearch agent ID",
+                    "Configura l'ID dell'agent di ricerca nella pagina Configurazione.",
+                )
+            }
+            val apiKey = readBoundCredentialLocked(endpoint, fence)
+            if (apiKey.isNullOrBlank()) {
+                throw missingCredential()
+            }
+            MistralSearchConfiguration(endpoint, agentId, apiKey)
+        }
 
     fun readSavedCredential(
         endpoint: String,

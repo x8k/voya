@@ -3,6 +3,8 @@ package it.x8k.voya.assistant
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import it.x8k.voya.core.AssistantException
+import it.x8k.voya.core.ConversationRole
+import it.x8k.voya.core.ConversationTurn
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -94,6 +96,71 @@ class MistralConversationServiceTest {
     }
 
     @Test
+    fun runtimeSearchSendsPreviousTurnsThenCurrentQueryInOneExactRequest() {
+        val paths = mutableListOf<String>()
+        var requestBody = ""
+        val currentServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server = currentServer
+        currentServer.createContext("/") { exchange ->
+            paths += exchange.requestURI.path
+            requestBody = exchange.requestBody.bufferedReader().use { it.readText() }
+            exchange.respond(
+                200,
+                JSONObject()
+                    .put(
+                        "outputs",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("type", "message.output")
+                                .put("role", "assistant")
+                                .put("content", "Risposta"),
+                        ),
+                    )
+                    .toString(),
+            )
+        }
+        currentServer.start()
+        val service = MistralConversationService(
+            "http://127.0.0.1:${currentServer.address.port}/v1/chat/completions",
+            "test-secret",
+        )
+        val history = listOf(
+            ConversationTurn(ConversationRole.USER, "  prima domanda  "),
+            ConversationTurn(ConversationRole.ASSISTANT, "  prima risposta  "),
+            ConversationTurn(ConversationRole.USER, "seconda domanda"),
+            ConversationTurn(ConversationRole.ASSISTANT, "seconda risposta"),
+        )
+
+        val text = service.search("  ag_123  ", "  nuova domanda  ", history)
+
+        assertEquals("Risposta", text)
+        assertEquals(listOf("/v1/conversations"), paths)
+        val request = JSONObject(requestBody)
+        assertEquals("ag_123", request.getString("agent_id"))
+        assertFalse(request.getBoolean("stream"))
+        assertFalse(request.getBoolean("store"))
+        assertFalse(request.has("model"))
+        assertFalse(request.has("messages"))
+        assertFalse(request.has("conversation_id"))
+        val inputs = request.getJSONArray("inputs")
+        val expected = listOf(
+            Triple("message.input", "user", "prima domanda"),
+            Triple("message.output", "assistant", "prima risposta"),
+            Triple("message.input", "user", "seconda domanda"),
+            Triple("message.output", "assistant", "seconda risposta"),
+            Triple("message.input", "user", "nuova domanda"),
+        )
+        assertEquals(expected.size, inputs.length())
+        expected.forEachIndexed { index, expectedEntry ->
+            val entry = inputs.getJSONObject(index)
+            assertEquals("entry", entry.getString("object"))
+            assertEquals(expectedEntry.first, entry.getString("type"))
+            assertEquals(expectedEntry.second, entry.getString("role"))
+            assertEquals(expectedEntry.third, entry.getString("content"))
+        }
+    }
+
+    @Test
     fun readsOnlyAssistantTextChunksAndIgnoresToolAndReferenceContent() {
         val currentServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server = currentServer
@@ -168,10 +235,26 @@ class MistralConversationServiceTest {
         val promptError = assertThrows(AssistantException::class.java) {
             service.ask("ag_123", "   ")
         }
+        val runtimeBlankAgent = assertThrows(AssistantException::class.java) {
+            service.search("   ", "query", emptyList())
+        }
+        val runtimeBlankQuery = assertThrows(AssistantException::class.java) {
+            service.search("ag_123", "   ", emptyList())
+        }
+        val blankHistory = assertThrows(AssistantException::class.java) {
+            service.search(
+                "ag_123",
+                "query",
+                listOf(ConversationTurn(ConversationRole.ASSISTANT, "   ")),
+            )
+        }
 
         assertTrue(blankError.userMessage.orEmpty().contains("ID"))
         assertTrue(longError.userMessage.orEmpty().contains("200"))
         assertTrue(promptError.userMessage.orEmpty().contains("testo"))
+        assertTrue(runtimeBlankAgent.userMessage.orEmpty().contains("ID"))
+        assertTrue(runtimeBlankQuery.userMessage.orEmpty().contains("testo"))
+        assertTrue(blankHistory.userMessage.orEmpty().contains("cronologia"))
         assertEquals(0, calls)
     }
 

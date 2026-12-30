@@ -8,8 +8,35 @@ fun interface AssistantGateway {
     fun interpret(command: String, context: AssistantContext): AssistantDirective
 }
 
+enum class ConversationRole {
+    USER,
+    ASSISTANT,
+}
+
+enum class ConversationMode {
+    CHAT,
+    SEARCH,
+}
+
+data class ConversationTurn(
+    val role: ConversationRole,
+    val text: String,
+)
+
+data class SearchRequest(
+    val query: String,
+    val history: List<ConversationTurn>,
+)
+
 fun interface AssistantGatewayProvider {
     fun get(): AssistantGateway
+
+    fun search(request: SearchRequest): String {
+        throw AssistantException(
+            "Runtime search is not configured",
+            "La ricerca web non è disponibile. Verifica la configurazione dell'agent.",
+        )
+    }
 }
 
 open class AssistantException(

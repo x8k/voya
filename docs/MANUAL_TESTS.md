@@ -89,6 +89,21 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Numeri corti, lettere e numeri oltre 15 cifre sono rifiutati.
 - [ ] Con rete assente o endpoint non raggiungibile, l'errore parlato è generico e non contiene token o dettagli della richiesta.
 
+## Ricerca web runtime
+
+- [ ] Con ID agent vuoto, la chat ordinaria funziona ancora; **PTT + “cerca …”** mostra soltanto l'errore locale che richiede l'ID, senza richiesta HTTP.
+- [ ] **PTT + “cerca meteo a Milano”** e **PTT + “search Mistral API”** usano l'ID REST salvato ed eseguono esattamente una `POST /v1/conversations` per turno, senza Chat Completions, model list, management API, redirect o secondo scambio.
+- [ ] Forme come `search: Mistral API`, `search, Mistral API` e `cerca: meteo` usano Conversations; `search:` o una query vuota resta un errore locale e non passa a Chat Completions.
+- [ ] Un follow-up di barge-in nella stessa sessione invia gli input precedenti seguiti dalla nuova query, senza dipendere da `conversation_id` o cronologia cloud. La history conserva la risposta grezza accettata, non la proiezione TTS troncata, entro 20 messaggi, 4.000 caratteri per messaggio e 16.000 totali. Nuova PTT, nuova sessione testuale, interrupt, stop e cleanup terminale cancellano la cronologia.
+- [ ] Una risposta tardiva o una callback accodata della sessione precedente non parla e non scrive cronologia nella sessione successiva.
+- [ ] Nei follow-up automatici, una trascrizione `Computer chiama …` oppure `Computer leggimi le notifiche …`, anche se derivata dal TTS dell'agent, non esegue azioni e mostra il prompt che richiede PTT. Ricerca e chat speak-only restano consentite; una nuova PTT riabilita i comandi completi.
+- [ ] Echo e riverbero possono ancora causare richieste HTTP automatiche di ricerca/chat speak-only: il riconoscimento non viene considerato una barriera anti-eco.
+- [ ] Un output dell'agent che contiene ordini Phone, Signal o notifiche viene soltanto pronunciato sanificato: non viene convertito direttamente in azioni e nei follow-up automatici valgono i limiti sopra.
+- [ ] Markdown, URL, emoji ed emoticon non vengono letti; la risposta resta entro due frasi/280 caratteri anche quando un follow-up chiede maggiori dettagli.
+- [ ] Errori di configurazione/HTTP/rete e risposte vuote dopo cleanup mostrano un feedback utilizzabile senza entry in cronologia e senza rivelare il token.
+- [ ] **PTT + “leggimi le notifiche attive”** continua a usare zero provider; titolo, testo, etichetta app e package privato non vengono copiati automaticamente nella query, cronologia o payload di **PTT + “cerca notifiche …”**.
+- [ ] Con un agent live, verifica separatamente qualità delle fonti, strumenti richiamati, latenza, utilizzo e costo. `store:false` nel payload non dimostra retention o logging lato server.
+
 ## Parlato e interruzione
 
 - [ ] Una risposta Mistral con Markdown, asterischi, URL, emoji ed emoticon viene pronunciata senza leggere i marcatori; il testo resta conciso, con al massimo due frasi e 280 caratteri.
@@ -99,7 +114,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Campi come app label `A`, titolo `<` e testo `B>` non formano markup attraverso i confini: tutto il contenuto sanificato, inclusa `B>`, viene pronunciato a chunk e il marking attende il `DONE` naturale finale.
 - [ ] Una notifica ostile con markup profondamente annidato o delimitatori non chiusi non causa ANR e caller, interrupt e nuova PTT restano reattivi durante la preparazione; se il cleanup esaurisce i limiti, viene pronunciato soltanto il messaggio generico di contenuto illeggibile, serve una nuova PTT, nessun chunk alterato viene letto e la notifica resta non letta.
 - [ ] Durante il TTS, dicendo “Computer” il parlato si ferma sia quando il riconoscimento restituisce un parziale sia quando restituisce soltanto il risultato finale.
-- [ ] Dopo l'interruzione vocale è possibile dettare un nuovo comando; prefissi diversi da `Computer` non attivano l'interruzione.
+- [ ] Dopo l'interruzione vocale sono consentiti ricerca e chat speak-only; altri comandi richiedono PTT. Prefissi diversi da `Computer` non attivano l'interruzione.
 - [ ] **Interrompi lettura** ferma TTS e riconoscimento senza chiudere il servizio; **Chiudi sessione** e **Stop servizio** restano separati.
 - [ ] Callback vocali che arrivano dopo stop, timeout o cambio sessione non eseguono comandi e non pronunciano chunk obsoleti.
 - [ ] Passaggi rapidi tra **Parla**, **Interrompi lettura** e **Chiudi sessione** non avviano comandi della sessione precedente né interrompono quella nuova, e non lasciano il microfono attivo dopo la chiusura.
