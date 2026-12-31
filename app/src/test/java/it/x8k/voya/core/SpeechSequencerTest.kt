@@ -65,6 +65,19 @@ class SpeechSequencerTest {
     }
 
     @Test
+    fun rejectedFencedControlsLeaveTheCurrentBatchUntouched() {
+        val results = mutableListOf<SpeechResult>()
+        sequencer.speakAll(listOf("old"), results::add)
+
+        sequencer.cancelPending { false }
+        sequencer.speakAllFenced(listOf("new"), { false }, results::add)
+        output.completeLast(SpeechResult.DONE)
+
+        assertEquals(listOf("old"), output.texts())
+        assertEquals(listOf(SpeechResult.DONE), results)
+    }
+
+    @Test
     fun newBatchInvalidatesPreviousBatchCallbacks() {
         val oldResults = mutableListOf<SpeechResult>()
         val newResults = mutableListOf<SpeechResult>()

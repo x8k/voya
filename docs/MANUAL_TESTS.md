@@ -122,15 +122,35 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Un timeout precedente non termina una sessione più recente e un risultato Mistral accodato prima di un nuovo comando non viene dispatchato nella nuova sessione.
 - [ ] Con microfono non disponibile o permesso negato, il fallback manuale resta utilizzabile e l'errore non espone dettagli sensibili.
 
+## Watchdog vocali e limiti device
+
+I budget automatizzati sono **10 s** per acquisizione BVRA; **5 s** per input iniziale senza beginning/parziali; **30 s assoluti** per l'utterance dal primo beginning/parziale reale; **5 s** per il risultato finale dopo end; **90 s** per chat/search remote e **10 s** per lavoro locale sulle notifiche, entrambi dall'effettivo inizio del worker e non dall'enqueue; **10 s** per avvio TTS/engine-pending e **30 s** per ogni utterance/chunk dopo `onStart`. Sono policy fail-safe iniettate, non tempi misurati su questo device; le prove seguenti servono a verificare comportamento reale e taratura, non a dichiarare performance già dimostrate. Il budget remoto di 90 s copre il fallback chat a due richieste con circa 80 s worst case dalla somma dei timeout HTTP configurati, non da latenze osservate.
+
+- [ ] Un recognizer che non consegna beginning, parziali, finale ed errore produce entro **5 s** il feedback **“Non ho capito. Riprova.”**, chiama stop/destroy sul recognizer con lo stesso owner, rilascia il microfono e arriva a STANDBY dopo il TTS; un finale tardivo non avvia alcun comando.
+- [ ] Il primo beginning/parziale reale fa iniziare il backstop assoluto di **30 s** dell'utterance; beginning e parziali successivi non lo riarmono. Il primo end avvia il budget di **5 s** per il risultato finale; end duplicati non lo estendono. Ogni timeout iniziale/utterance/finale ferma il solo owner e i callback tardivi restano ignorati.
+- [ ] Un errore del recognizer di barge-in non crea restart, nemmeno nei chunk successivi, e non interrompe un TTS ancora valido; beginning/parziali/end del comando non terminano anticipatamente la richiesta né ritirano il suo owner.
+- [ ] Dopo **Computer**, un recognizer che non consegna né finale né errore viene annullato/distrutto entro il budget assoluto di **30 s**, pubblica la causa `TIMEOUT` e torna a STANDBY senza riarmare il timer ai parziali ripetuti.
+- [ ] Un gateway chat/search che non completa entro **90 s** produce il fallback esistente e STANDBY; il client prova a cancellare la call in volo, ma il server può continuare. Una risposta tardiva non parla né scrive cronologia, la ricerca non esegue una seconda POST e un follow-up automatico non reinvia la cronologia precedente al timeout.
+- [ ] Il fallback chat legittimo a due richieste consegna una seconda risposta valida che arriva a circa 37 s; un worker accodato riceve tutto il budget di **90 s** soltanto quando inizia l'esecuzione. La preparazione/esecuzione locale delle notifiche usa il budget separato di **10 s**, senza consumarlo durante l'attesa in coda.
+- [ ] Un engine TTS che resta pending e un utterance che chiama `onStart` ma mai `DONE` rilasciano soltanto il routing del proprio owner, pubblicano `TIMEOUT` e mostrano un errore visibile in Assistant/notifica invece di un finto completamento; callback successive non tocchino una nuova PTT.
+- [ ] Un `SpeechResult.ERROR` mostra lo stesso errore visibile e non chiude automaticamente Assistant; un intent arrivato dopo `finish()` ma prima di `onDestroy()` non avvia un turno che il detach ucciderebbe.
+- [ ] Una lettura reale con molti chunk supera amplamente 30 s complessivi senza essere troncata se ogni chunk fa progressi e conserva un solo owner di barge-in per tutta la batch; finali non comando/errori non riacquistano il microfono nei chunk successivi. I chunk intermedi non segnano la notifica come letta né emettono cleanup finale, che resta soltanto dopo l'ultimo DONE.
+- [ ] Fire di timer già cancellati, race DONE/timeout e sostituzione durante BVRA/chat/TTS non rilasciano recognizer, routing o sessione della richiesta nuova.
+- [ ] Un finale CHAT/SEARCH distrugge il recognizer esatto prima dell'elaborazione; processing e TTS-start timeout successivi non ne dimenticano uno la cui distruzione è fallita né toccano il recognizer del replacement. Un destroy permanente non consegna il transcript né avvia il provider: dopo il retry limitato arriva soltanto l'errore terminale e close ritenta il controller esatto.
+- [ ] Un Assistant sostituito, pending oppure già in ascolto/TTS, mostra lo stato inattivo e non torna a testi infiniti di connessione/ascolto/riproduzione dopo il completamento del replacement. Uno stop esplicito mentre BVRA è pending mostra subito standby e ignora risultati tardivi true/false; uno stop con token resta standby ordinario.
+- [ ] Uno stop owned che fallisce dopo la cancellazione del token viene ritentato con la stessa operazione e lo stesso owner; un fallimento permanente resta pending fino a close. Un fallimento di un'azione durante submitText restituisce null, non espone il token pubblicato come turno attivo e ne ritenta il cleanup esatto; un fallimento permanente resta pending attraverso close ripetuti. Un interrupt rientrante durante startup, anche quando l'attivazione è ancora tokenless, non lascia recognizer o transcript tardivi attivi e non tocca il token di un replacement.
+- [ ] Con badge reale, scollegare il headset durante acquisizione e durante una sessione: verificare il comportamento del platform. Non esiste attualmente una notifica di disconnessione fisica al coordinator; se manca l'esito BVRA, il limite residuo è il backstop di 10 s, non una reazione immediata garantita.
+- [ ] Misurare separatamente su device recognizer, TTS, rete, main looper e BVRA prima di modificare i budget; i test JVM/Robolectric non dimostrano queste latenze.
+
 ## Audio Bluetooth
 
 - [ ] Con il badge connesso, beep e TTS usano il dispositivo Bluetooth SCO/BLE, non il normale volume multimediale o cuffie cablate.
 - [ ] Il TTS usa `STREAM_VOICE_CALL` e il routing resta attivo fino a `onDone` naturale, `onError`, stop o sostituzione dell'utterance.
-- [ ] Il timeout di MainActivity, CombadgeService o AssistantActivity non interrompe un alert o un TTS con un altro proprietario attivo.
+- [ ] Uno scadere dei watchdog di fase del coordinator non interrompe un alert o un TTS con un altro proprietario attivo.
 - [ ] Un callback terminale, uno stop owned tardivo o un timeout obsoleto non rilascia il routing audio, il recognizer, il TTS o la sessione BVRA di una nuova PTT, nemmeno con un output condiviso tra controller.
-- [ ] Il rilascio dell'ultimo proprietario ripristina `MODE_NORMAL`.
+- [ ] Il rilascio dell'ultimo proprietario ripristina `MODE_NORMAL`; un clear o un mode failure conservano owner e route dirty. Il successivo acquire, con lo stesso owner o con un owner diverso, ripristina il routing prima di TTS/alert/BVRA; failed-A → acquire-B → retry-A non lascia B senza routing. Se il ripristino fallisce, B non viene aggiunto e nessun tono/TTS inizia.
 - [ ] Il pulsante **Parla** della notifica persistente avvia il riconoscimento.
-- [ ] **Interrompi lettura** dalla notifica ferma il TTS senza terminare il servizio; **Stop servizio** termina servizio, ascolto e batch di lettura.
+- [ ] **Interrompi lettura** dalla notifica ferma il TTS senza terminare il servizio; una vecchia azione catturata prima di una nuova PTT dello stesso host non interrompe il replacement, mentre l'azione corrente funziona. **Stop servizio** termina servizio, ascolto e batch di lettura.
 - [ ] Il routing non interferisce con una chiamata Phone o Signal in corso; eventuali conflitti vengono annotati.
 
 ## Digital assistant app e badge
@@ -142,6 +162,7 @@ I test JVM e Robolectric automatici non sostituiscono questa checklist. Il loro 
 - [ ] Con un badge HFP/BVRA, il pulsante attiva Voya entro il timeout di sistema.
 - [ ] `startVoiceRecognition(device)` conferma la sessione e il microfono del badge viene usato.
 - [ ] **Interrompi lettura** ferma il TTS, chiama `stopVoiceRecognition` quando la sessione headset è attiva e rilascia il routing audio; **Chiudi sessione** termina anche l'activity.
+- [ ] Con `stopVoiceRecognition` che restituisce `false` o lancia un'eccezione, verificare Indicatore microfono/BVRA e retry: il software conserva l'owner e non deve lasciare il badge attivo; uno stale retry non deve fermare una nuova sessione. Riutilizzare un `requestId`, prima o dopo il drain del cleanup, viene rifiutato senza toccare il turno corrente.
 - [ ] Il fallback **Usa microfono del telefono** funziona senza badge.
 - [ ] Con schermo bloccato, l'attivazione non espone notifiche senza un comando esplicito gestito localmente.
 

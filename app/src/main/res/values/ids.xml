@@ -22,4 +22,7 @@
     <item name="assistant_status_text" type="id" />
     <item name="stop_speaking_button" type="id" />
     <item name="assistant_stop_speaking_button" type="id" />
+    <item name="assistant_phone_microphone_button" type="id" />
+    <item name="main_status_text" type="id" />
+    <item name="simulate_combadge_button" type="id" />
 </resources>

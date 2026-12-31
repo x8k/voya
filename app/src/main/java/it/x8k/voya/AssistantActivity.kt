@@ -6,8 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
@@ -15,28 +13,26 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import it.x8k.voya.core.AssistantContract
-import it.x8k.voya.core.CombadgeController
-import it.x8k.voya.core.SessionCleanupOwner
-import it.x8k.voya.platform.AndroidSpeechInput
+import it.x8k.voya.core.VoiceActivation
+import it.x8k.voya.core.VoiceActivationSource
+import it.x8k.voya.core.VoiceHostRegistration
+import it.x8k.voya.core.VoiceState
+import it.x8k.voya.core.VoiceStateListener
+import it.x8k.voya.core.VoiceSnapshot
+import it.x8k.voya.core.VoiceTerminalCause
 import it.x8k.voya.platform.AssistantRoleManager
-import it.x8k.voya.platform.HeadsetVoiceSession
-import java.util.concurrent.Executor
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class AssistantActivity : Activity() {
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val hostId = "assistant-activity-${System.identityHashCode(this)}"
     private lateinit var container: AppContainer
-    private lateinit var speechInput: AndroidSpeechInput
-    private lateinit var voiceSession: HeadsetVoiceSession
-    private lateinit var controller: CombadgeController
-    private lateinit var ioExecutor: ExecutorService
-    private lateinit var notificationExecutor: ExecutorService
-    private lateinit var searchExecutor: ExecutorService
+    private lateinit var voiceHost: VoiceHostRegistration
     private lateinit var statusText: TextView
     private var pendingPermissionAction: (() -> Unit)? = null
-    private var timeout: Runnable? = null
-    private val sessionCleanupOwner = SessionCleanupOwner()
+    private var permissionGeneration = 0L
+    private var standbyActivation: VoiceActivation? = null
+    private var failedActivation: VoiceActivation? = null
+    private var inactiveActivation: VoiceActivation? = null
+    private var finishRequestedActivation: VoiceActivation? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,17 +47,20 @@ class AssistantActivity : Activity() {
             statusText.text = getString(R.string.assistant_role_required)
             return
         }
-        initializeController()
+        ensureVoiceHost()
         activate()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (isFinishing) {
+            // onDestroy will detach this host; never start a turn which that detach would kill.
+            return
+        }
         if (AssistantContract.isActivationAction(intent.action) && AssistantRoleManager.isHeld(this)) {
-            if (!::controller.isInitialized) {
-                initializeController()
-            }
+            ensureVoiceHost()
+            // Every explicit intent is a new arbitration request, including repeated PTT/BVRA.
             activate()
         }
     }
@@ -85,97 +84,219 @@ class AssistantActivity : Activity() {
     }
 
     override fun onDestroy() {
-        sessionCleanupOwner.clear()
-        cancelTimeout()
-        if (::controller.isInitialized) {
-            controller.stop()
-            speechInput.close()
-            voiceSession.close()
-            ioExecutor.shutdownNow()
-            notificationExecutor.shutdownNow()
-            searchExecutor.shutdownNow()
+        permissionGeneration += 1
+        pendingPermissionAction = null
+        if (::voiceHost.isInitialized) {
+            // Only the current owning registration may stop its turn during destruction.
+            voiceHost.detach()
         }
         super.onDestroy()
     }
 
-    private fun initializeController() {
-        speechInput = AndroidSpeechInput(this)
-        voiceSession = HeadsetVoiceSession(this, container.bluetoothAudioRouter)
-        ioExecutor = Executors.newSingleThreadExecutor()
-        notificationExecutor = Executors.newSingleThreadExecutor()
-        searchExecutor = Executors.newSingleThreadExecutor()
-        val mainExecutor = Executor { command -> runOnUiThread(command) }
-        controller = CombadgeController(
-            speechInput = speechInput,
-            gatewayProvider = container.gatewayProvider,
-            directiveHandlerFactory = container.directiveHandlerFactory,
-            notificationProcessorFactory = container.notificationProcessorFactory,
-            speechOutput = container.speechOutput,
-            store = container.store,
-            ioExecutor = ioExecutor,
-            notificationExecutor = notificationExecutor,
-            callbackExecutor = mainExecutor,
-            searchExecutor = searchExecutor,
-            terminalSessionListener = { token ->
-                mainHandler.post { finishOwnedSession(token) }
+    private fun ensureVoiceHost() {
+        if (::voiceHost.isInitialized) {
+            return
+        }
+        voiceHost = container.voiceSessionCoordinator.register(
+            hostId = hostId,
+            listener = VoiceStateListener { delivered ->
+                if (::voiceHost.isInitialized) {
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            val current = voiceHost.snapshot()
+                            renderVoiceSnapshot(current)
+                            val own = voiceHost.currentActivation
+                            if (own != null && delivered.activationRequestId == own.requestId) {
+                                maybeFinishNatural(own)
+                            }
+                        }
+                    }
+                }
+            },
+            onTerminal = { activation ->
+                if (::voiceHost.isInitialized) {
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            onOwnTerminal(activation)
+                        }
+                    }
+                }
             },
         )
     }
 
-    private fun activate() {
-        sessionCleanupOwner.clear()
-        cancelTimeout()
-        voiceSession.stop()
+    private fun activate(source: VoiceActivationSource = VoiceActivationSource.HEADSET) {
+        val generation = ++permissionGeneration
+        standbyActivation = null
+        failedActivation = null
+        inactiveActivation = null
         withPermissions {
+            if (generation != permissionGeneration) {
+                return@withPermissions
+            }
             statusText.text = getString(R.string.assistant_connecting)
-            voiceSession.start { started ->
-                if (started) {
-                    startListening()
-                } else {
-                    statusText.text = getString(R.string.assistant_bluetooth_error)
+            val activation = voiceHost.activate(source) { activated, started ->
+                runOnUiThread {
+                    if (isDestroyed ||
+                        voiceHost.currentActivation !== activated ||
+                        standbyActivation === activated ||
+                        (activated.replaced && voiceHost.activeActivation !== activated)
+                    ) {
+                        return@runOnUiThread
+                    }
+                    if (started && activated.finished) {
+                        // Synchronous terminal rendering owns the final text and finish decision.
+                        return@runOnUiThread
+                    }
+                    if (started) {
+                        failedActivation = null
+                        // The snapshot is authoritative; this only covers a synchronous start
+                        // whose LISTENING notification was delivered before token publication.
+                        if (statusText.text.toString() == getString(R.string.assistant_connecting)) {
+                            statusText.text = getString(R.string.assistant_listening)
+                        }
+                    } else {
+                        failedActivation = activated
+                        statusText.text = getString(
+                            if (source == VoiceActivationSource.HEADSET) {
+                                R.string.assistant_bluetooth_error
+                            } else {
+                                R.string.assistant_voice_error
+                            },
+                        )
+                    }
                 }
             }
-        }
-    }
-
-    private fun startListening() {
-        val token = controller.onCombadgePressed()
-        sessionCleanupOwner.replace(token)
-        if (token != null) {
-            statusText.text = getString(R.string.assistant_listening)
-            scheduleTimeout(token)
-        } else {
-            voiceSession.stop()
-        }
-    }
-
-    private fun cancelTimeout() {
-        timeout?.let(mainHandler::removeCallbacks)
-        timeout = null
-    }
-
-    private fun scheduleTimeout(token: CombadgeController.SessionToken) {
-        cancelTimeout()
-        val newTimeout = Runnable {
-            if (!sessionCleanupOwner.owns(token)) {
-                return@Runnable
-            }
-            controller.stopSession(token)
-            if (finishOwnedSession(token)) {
-                statusText.text = getString(R.string.assistant_timeout)
+            if (activation == null && generation == permissionGeneration) {
+                statusText.text = getString(R.string.assistant_voice_error)
             }
         }
-        timeout = newTimeout
-        mainHandler.postDelayed(newTimeout, SESSION_TIMEOUT_MS)
     }
 
-    private fun finishOwnedSession(token: CombadgeController.SessionToken): Boolean =
-        sessionCleanupOwner.finishIfOwned(token) {
-            cancelTimeout()
-            if (::voiceSession.isInitialized) {
-                voiceSession.stop()
-            }
+    private fun renderVoiceSnapshot(snapshot: VoiceSnapshot) {
+        val own = voiceHost.currentActivation ?: return
+        if (standbyActivation === own || failedActivation === own || inactiveActivation === own) {
+            return
         }
+        val active = voiceHost.activeActivation
+        if (active !== own) {
+            // A replaced host must never keep session-looking connecting/listening/speaking text.
+            // An explicit stop of the still-owning host remains an ordinary standby transition.
+            if (own.replaced) {
+                showInactive(own)
+            } else if (active == null && own.sessionToken != null) {
+                showStandby(own)
+            }
+            return
+        }
+        if (snapshot.state == VoiceState.STANDBY) {
+            if (own.sessionToken != null) {
+                if (snapshot.terminalCause == VoiceTerminalCause.ERROR ||
+                    snapshot.terminalCause == VoiceTerminalCause.TIMEOUT
+                ) {
+                    showVoiceError(own)
+                } else {
+                    showStandby(own)
+                }
+            }
+            return
+        }
+        // Before BVRA succeeds there is no controller token; do not render an older host's turn.
+        if (own.sessionToken == null) {
+            statusText.text = getString(R.string.assistant_connecting)
+            return
+        }
+        statusText.text = getString(
+            when (snapshot.state) {
+                VoiceState.STANDBY -> R.string.assistant_standby
+                VoiceState.LISTENING -> R.string.assistant_listening
+                VoiceState.PROCESSING -> R.string.assistant_processing
+                VoiceState.SPEAKING -> R.string.assistant_speaking
+            },
+        )
+    }
+
+    private fun onOwnTerminal(activation: VoiceActivation) {
+        if (voiceHost.currentActivation !== activation) {
+            // A repeated onNewIntent has already published a replacement activation.
+            return
+        }
+        if (activation.naturalTerminal && activation.sessionToken != null) {
+            // Handle the real turn before the acquisition-failure branch: renderVoiceSnapshot may
+            // already have marked this same activation as a voice error.
+            maybeFinishNatural(activation)
+            return
+        }
+        if (inactiveActivation === activation) {
+            return
+        }
+        if (failedActivation === activation) {
+            statusText.text = getString(
+                if (activation.source == VoiceActivationSource.HEADSET) {
+                    R.string.assistant_bluetooth_error
+                } else {
+                    R.string.assistant_voice_error
+                },
+            )
+            return
+        }
+        // BVRA/acquisition failures have no real turn to finish. Their result callback keeps the
+        // error visible instead of replacing it with a session-looking standby window.
+        if (activation.sessionToken == null) {
+            return
+        }
+        if (voiceHost.activeActivation == null) {
+            showStandby(activation)
+        }
+    }
+
+    private fun maybeFinishNatural(activation: VoiceActivation) {
+        if (finishRequestedActivation === activation || isFinishing ||
+            failedActivation === activation || voiceHost.currentActivation !== activation ||
+            activation.sessionToken == null || !activation.naturalTerminal
+        ) {
+            return
+        }
+        if (activation.terminalCause != VoiceTerminalCause.COMPLETED) {
+            showVoiceError(activation)
+            return
+        }
+        // Both terminal delivery and convergence publication may observe the same natural end.
+        // Claim it before calling finish so the second route cannot finish the activity again.
+        finishRequestedActivation = activation
+        showStandby(activation)
+        finish()
+    }
+
+    private fun showVoiceError(activation: VoiceActivation) {
+        if (inactiveActivation === activation) {
+            inactiveActivation = null
+        }
+        if (failedActivation === activation) {
+            return
+        }
+        failedActivation = activation
+        statusText.text = getString(R.string.assistant_voice_error)
+    }
+
+    private fun showStandby(activation: VoiceActivation) {
+        if (inactiveActivation === activation) {
+            inactiveActivation = null
+        }
+        if (standbyActivation === activation) {
+            return
+        }
+        standbyActivation = activation
+        statusText.text = getString(R.string.assistant_standby)
+    }
+
+    private fun showInactive(activation: VoiceActivation) {
+        if (inactiveActivation === activation) {
+            return
+        }
+        inactiveActivation = activation
+        statusText.text = getString(R.string.assistant_inactive)
+    }
 
     private fun buildContent() {
         val layout = LinearLayout(this).apply {
@@ -204,13 +325,11 @@ class AssistantActivity : Activity() {
             setPadding(0, 0, 0, 24)
         })
         layout.addView(Button(this).apply {
+            id = R.id.assistant_phone_microphone_button
             text = getString(R.string.assistant_phone_microphone)
             setOnClickListener {
-                if (::controller.isInitialized) {
-                    withPermissions {
-                        voiceSession.stop()
-                        startListening()
-                    }
+                if (::voiceHost.isInitialized) {
+                    activate(VoiceActivationSource.PHONE)
                 }
             }
         })
@@ -225,27 +344,22 @@ class AssistantActivity : Activity() {
             id = R.id.assistant_stop_speaking_button
             text = getString(R.string.stop_speaking)
             setOnClickListener {
-                if (::controller.isInitialized) {
-                    sessionCleanupOwner.clear()
-                    controller.interrupt()
-                    cancelTimeout()
-                    if (::voiceSession.isInitialized) {
-                        voiceSession.stop()
+                if (::voiceHost.isInitialized) {
+                    // Capture the handle so a stale callback cannot interrupt a replacement.
+                    val activation = voiceHost.currentActivation
+                    if (activation != null && voiceHost.interrupt(activation)) {
+                        // Also covers tokenless BVRA pending, which has no controller snapshot
+                        // capable of driving the connecting text to standby on its own.
+                        showStandby(activation)
                     }
-                    statusText.text = getString(R.string.speaking_stopped)
                 }
             }
         })
         layout.addView(Button(this).apply {
             text = getString(R.string.assistant_close)
             setOnClickListener {
-                sessionCleanupOwner.clear()
-                cancelTimeout()
-                if (::controller.isInitialized) {
-                    controller.interrupt()
-                }
-                if (::voiceSession.isInitialized) {
-                    voiceSession.stop()
+                if (::voiceHost.isInitialized) {
+                    voiceHost.detach()
                 }
                 finish()
             }
@@ -291,6 +405,5 @@ class AssistantActivity : Activity() {
 
     private companion object {
         const val PERMISSIONS_REQUEST = 43
-        const val SESSION_TIMEOUT_MS = 60_000L
     }
 }

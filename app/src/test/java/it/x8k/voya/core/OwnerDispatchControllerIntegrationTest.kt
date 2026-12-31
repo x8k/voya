@@ -174,18 +174,20 @@ class OwnerDispatchControllerIntegrationTest {
     }
 
     @Test
-    fun repeatedPttDoesNotAdvanceCurrentInputFence() {
+    fun repeatedPttReplacesCurrentInputFence() {
         val fixture = Fixture()
         val token = fixture.controller.onCombadgePressed()!!
-        val allocation = fixture.input.allocations.single()
-        assertTrue(allocation.call.fence())
+        val old = fixture.input.allocations.single()
+        assertTrue(old.call.fence())
 
-        val repeated = fixture.controller.onCombadgePressed()
+        val repeated = fixture.controller.onCombadgePressed()!!
+        val replacement = fixture.input.allocations.last()
 
-        assertSame(token, repeated)
-        assertTrue(allocation.call.fence())
-        assertSame(allocation, fixture.input.activeAllocation)
-        assertEquals(1, fixture.input.allocations.size)
+        assertFalse(token == repeated)
+        assertFalse(old.call.fence())
+        assertTrue(replacement.call.fence())
+        assertSame(replacement, fixture.input.activeAllocation)
+        assertEquals(2, fixture.input.allocations.size)
     }
 
     @Test

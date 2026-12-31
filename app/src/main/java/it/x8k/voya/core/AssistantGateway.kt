@@ -31,6 +31,9 @@ data class SearchRequest(
 fun interface AssistantGatewayProvider {
     fun get(): AssistantGateway
 
+    /** Creates the cancellation context for one actual worker execution, when supported. */
+    fun newRequestScope(): AssistantRequestScope? = null
+
     fun search(request: SearchRequest): String {
         throw AssistantException(
             "Runtime search is not configured",

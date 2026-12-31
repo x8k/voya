@@ -114,7 +114,7 @@ class CombadgeControllerTest {
     }
 
     @Test
-    fun finalTranscriptWithoutWakeWordDoesNotStopSpeech() {
+    fun finalTranscriptWithoutWakeWordDoesNotStopSpeechOrRestartRecognizer() {
         val controller = controller(commandGateway())
         controller.onTranscript("stato")
 
@@ -122,7 +122,7 @@ class CombadgeControllerTest {
 
         assertEquals(0, speechOutput.stopCalls)
         assertEquals(1, gatewayCalls)
-        assertEquals(2, speechInput.bargeInStarts)
+        assertEquals(1, speechInput.bargeInStarts)
     }
 
     @Test
@@ -195,14 +195,15 @@ class CombadgeControllerTest {
     }
 
     @Test
-    fun repeatedPressReturnsTheCurrentSessionToken() {
+    fun repeatedPressReplacesTheCurrentSessionToken() {
         val controller = controller(commandGateway())
         val first = requireNotNull(controller.onCombadgePressed())
 
-        val repeated = controller.onCombadgePressed()
+        val repeated = requireNotNull(controller.onCombadgePressed())
 
-        assertEquals(first, repeated)
-        assertEquals(first, controller.currentSessionToken())
+        assertFalse(first == repeated)
+        assertEquals(repeated, controller.currentSessionToken())
+        assertFalse(controller.isCurrentSession(first))
     }
 
     @Test
@@ -314,7 +315,10 @@ class CombadgeControllerTest {
         val expected = listOf(SpeechResult.DONE, SpeechResult.ERROR, SpeechResult.STOPPED)
         val results = mutableListOf<SpeechResult>()
 
-        expected.forEach { result ->
+        expected.forEachIndexed { index, result ->
+            if (index > 0) {
+                controller.onCombadgePressed()
+            }
             sessionOutput.speakChecked("Test", onStart = {}, onComplete = results::add)
             speechOutput.finishSpeech(result)
         }

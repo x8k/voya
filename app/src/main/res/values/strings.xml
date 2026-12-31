@@ -12,6 +12,10 @@
     <string name="demo_notification_received">Notifica demo ricevuta; il contenuto non è stato letto</string>
     <string name="simulate_combadge_button">Simula pulsante combadge</string>
     <string name="listening_started">Ascolto avviato</string>
+    <string name="voice_state_processing">Elaborazione della richiesta…</string>
+    <string name="voice_state_speaking">Riproduzione della risposta…</string>
+    <string name="voice_state_standby">Voce in standby</string>
+    <string name="voice_state_error">Errore vocale. Premi Parla per riprovare.</string>
     <string name="no_notifications">Nessuna notifica ricevuta</string>
     <string name="command_hint">Chiama +39 333 123 4567 oppure leggimi le notifiche attive</string>
     <string name="send_test_command">Invia comando di test</string>
@@ -46,6 +50,11 @@
     <string name="assistant_role_required">Voya non è l\'assistente predefinito. Aprila e concedi il ruolo dalla pagina Permessi.</string>
     <string name="assistant_connecting">Connessione al badge Bluetooth…</string>
     <string name="assistant_listening">Ascolto: parla ora</string>
+    <string name="assistant_processing">Elaborazione della richiesta…</string>
+    <string name="assistant_speaking">Riproduzione della risposta…</string>
+    <string name="assistant_standby">Sessione voce in standby. Puoi avviare una nuova richiesta.</string>
+    <string name="assistant_inactive">Richiesta sostituita da una nuova attivazione.</string>
+    <string name="assistant_voice_error">Sessione voce non disponibile. Riprova.</string>
     <string name="assistant_bluetooth_error">Badge non disponibile o sessione voce occupata. Puoi usare il microfono del telefono.</string>
     <string name="assistant_phone_microphone">Usa microfono del telefono</string>
     <string name="assistant_open_main">Apri Voya</string>

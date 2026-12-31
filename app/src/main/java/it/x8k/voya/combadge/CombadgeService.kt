@@ -1,37 +1,32 @@
 package it.x8k.voya.combadge
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import it.x8k.voya.MainActivity
 import it.x8k.voya.R
 import it.x8k.voya.VoyaApplication
-import it.x8k.voya.core.CombadgeController
 import it.x8k.voya.core.NotificationEvent
-import it.x8k.voya.core.SessionCleanupOwner
-import it.x8k.voya.platform.AndroidSpeechInput
+import it.x8k.voya.core.VoiceHostRegistration
+import it.x8k.voya.core.VoiceState
+import it.x8k.voya.core.VoiceStateListener
+import it.x8k.voya.core.VoiceTerminalCause
 import it.x8k.voya.platform.VoyaNotifications
-import java.util.concurrent.Executor
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class CombadgeService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private lateinit var speechInput: AndroidSpeechInput
-    private lateinit var controller: CombadgeController
-    private lateinit var ioExecutor: ExecutorService
-    private lateinit var notificationExecutor: ExecutorService
-    private lateinit var searchExecutor: ExecutorService
     private var foreground = false
+    private lateinit var voiceHost: VoiceHostRegistration
     private val applicationContainer by lazy {
         (application as VoyaApplication).container
     }
-    private var sessionTimeout: Runnable? = null
-    private val sessionCleanupOwner = SessionCleanupOwner()
+
     private val notificationListener: (NotificationEvent) -> Unit = { event ->
         if (event is NotificationEvent.Added) {
             mainHandler.post {
@@ -43,24 +38,14 @@ class CombadgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         VoyaNotifications.ensureChannels(this)
-        speechInput = AndroidSpeechInput(this)
-        ioExecutor = Executors.newSingleThreadExecutor()
-        notificationExecutor = Executors.newSingleThreadExecutor()
-        searchExecutor = Executors.newSingleThreadExecutor()
-        val mainExecutor = Executor { command -> mainHandler.post(command) }
-        controller = CombadgeController(
-            speechInput = speechInput,
-            gatewayProvider = applicationContainer.gatewayProvider,
-            directiveHandlerFactory = applicationContainer.directiveHandlerFactory,
-            notificationProcessorFactory = applicationContainer.notificationProcessorFactory,
-            speechOutput = applicationContainer.speechOutput,
-            store = applicationContainer.store,
-            ioExecutor = ioExecutor,
-            notificationExecutor = notificationExecutor,
-            callbackExecutor = mainExecutor,
-            searchExecutor = searchExecutor,
-            terminalSessionListener = { token ->
-                mainHandler.post { finishOwnedSession(token) }
+        voiceHost = applicationContainer.voiceSessionCoordinator.register(
+            hostId = HOST_ID,
+            listener = VoiceStateListener {
+                mainHandler.post {
+                    if (foreground) {
+                        updatePersistentNotification()
+                    }
+                }
             },
         )
         applicationContainer.dispatcher.addListener(notificationListener)
@@ -70,27 +55,28 @@ class CombadgeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                sessionCleanupOwner.clear()
+                voiceHost.detach()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_INTERRUPT -> {
-                sessionCleanupOwner.clear()
-                controller.interrupt()
-                cancelSessionTimeout()
-                applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
+                // Missing and stale identities fail closed; an old action cannot stop a replacement.
+                val requestId = intent?.getLongExtra(
+                    EXTRA_ACTIVATION_REQUEST_ID,
+                    NO_ACTIVATION_ID,
+                ) ?: NO_ACTIVATION_ID
+                val activation = voiceHost.currentActivation
+                if (requestId != NO_ACTIVATION_ID &&
+                    activation != null &&
+                    activation.requestId == requestId
+                ) {
+                    voiceHost.interrupt(activation)
+                }
                 return START_NOT_STICKY
             }
             ACTION_LISTEN -> {
                 if (foreground) {
-                    applicationContainer.bluetoothAudioRouter.acquire(AUDIO_OWNER)
-                    val token = controller.onCombadgePressed()
-                    sessionCleanupOwner.replace(token)
-                    if (token != null) {
-                        scheduleSessionTimeout(token)
-                    } else {
-                        applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
-                    }
+                    voiceHost.activate()
                 } else {
                     stopSelf()
                 }
@@ -111,42 +97,22 @@ class CombadgeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        sessionCleanupOwner.clear()
-        cancelSessionTimeout()
+        if (::voiceHost.isInitialized) {
+            // A destroyed, non-owning service must not terminate a replacement host's turn.
+            voiceHost.detach()
+        }
         applicationContainer.dispatcher.removeListener(notificationListener)
-        applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
-        controller.stop()
-        speechInput.close()
-        ioExecutor.shutdownNow()
-        notificationExecutor.shutdownNow()
-        searchExecutor.shutdownNow()
         foreground = false
         isRunning = false
         super.onDestroy()
     }
 
-    private fun cancelSessionTimeout() {
-        sessionTimeout?.let(mainHandler::removeCallbacks)
-        sessionTimeout = null
-    }
-
-    private fun scheduleSessionTimeout(token: CombadgeController.SessionToken) {
-        cancelSessionTimeout()
-        val timeout = Runnable {
-            if (!sessionCleanupOwner.owns(token)) {
-                return@Runnable
-            }
-            controller.stopSession(token)
-            finishOwnedSession(token)
-        }
-        sessionTimeout = timeout
-        mainHandler.postDelayed(timeout, SESSION_TIMEOUT_MS)
-    }
-
-    private fun finishOwnedSession(token: CombadgeController.SessionToken) {
-        sessionCleanupOwner.finishIfOwned(token) {
-            cancelSessionTimeout()
-            applicationContainer.bluetoothAudioRouter.release(AUDIO_OWNER)
+    private fun updatePersistentNotification() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        try {
+            manager.notify(NOTIFICATION_ID, persistentNotification())
+        } catch (_: SecurityException) {
+            // Notification permission can be revoked while the service is running.
         }
     }
 
@@ -163,10 +129,17 @@ class CombadgeService : Service() {
             Intent(this, CombadgeService::class.java).setAction(ACTION_LISTEN),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val activationRequestId = voiceHost.currentActivation?.requestId ?: NO_ACTIVATION_ID
+        val interruptIntent = Intent(this, CombadgeService::class.java)
+            .setAction(ACTION_INTERRUPT)
+            // PendingIntent equality includes data, unlike extras. Each activation therefore gets
+            // a distinct immutable action even when FLAG_UPDATE_CURRENT reuses the request code.
+            .setData(Uri.parse("$INTERRUPT_URI_PREFIX$activationRequestId"))
+            .putExtra(EXTRA_ACTIVATION_REQUEST_ID, activationRequestId)
         val interrupt = PendingIntent.getService(
             this,
             2,
-            Intent(this, CombadgeService::class.java).setAction(ACTION_INTERRUPT),
+            interruptIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val stop = PendingIntent.getService(
@@ -175,10 +148,25 @@ class CombadgeService : Service() {
             Intent(this, CombadgeService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Build from the authoritative snapshot at notification execution time, not from a
+        // terminal callback's potentially stale activation or a previously cached state.
+        val snapshot = applicationContainer.voiceSessionCoordinator.voiceSnapshot()
+        val contentText = when (snapshot.state) {
+            VoiceState.STANDBY -> if (snapshot.terminalCause == VoiceTerminalCause.ERROR ||
+                snapshot.terminalCause == VoiceTerminalCause.TIMEOUT
+            ) {
+                getString(R.string.voice_state_error)
+            } else {
+                getString(R.string.combadge_notification_text)
+            }
+            VoiceState.LISTENING -> getString(R.string.listening_started)
+            VoiceState.PROCESSING -> getString(R.string.voice_state_processing)
+            VoiceState.SPEAKING -> getString(R.string.voice_state_speaking)
+        }
         return Notification.Builder(this, VoyaNotifications.COMBADGE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_voya_notification)
             .setContentTitle(getString(R.string.combadge_notification_title))
-            .setContentText(getString(R.string.combadge_notification_text))
+            .setContentText(contentText)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(openApp)
@@ -199,8 +187,10 @@ class CombadgeService : Service() {
         const val ACTION_INTERRUPT = "it.x8k.voya.action.INTERRUPT"
         const val ACTION_STOP = "it.x8k.voya.action.STOP"
         private const val NOTIFICATION_ID = 1001
-        private const val SESSION_TIMEOUT_MS = 60_000L
-        private const val AUDIO_OWNER = "combadge-service"
+        private const val HOST_ID = "combadge-service"
+        private const val EXTRA_ACTIVATION_REQUEST_ID = "it.x8k.voya.extra.ACTIVATION_REQUEST_ID"
+        private const val NO_ACTIVATION_ID = -1L
+        private const val INTERRUPT_URI_PREFIX = "voya://combadge/interrupt/"
 
         @Volatile
         var isRunning: Boolean = false

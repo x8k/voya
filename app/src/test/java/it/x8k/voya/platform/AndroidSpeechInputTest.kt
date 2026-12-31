@@ -505,7 +505,8 @@ class AndroidSpeechInputTest {
         looper.idle()
 
         assertEquals(0, current.stopCalls)
-        assertEquals(0, current.destroyCalls)
+        // The mismatched stop did nothing; normal terminal delivery destroyed B's recognizer.
+        assertEquals(1, current.destroyCalls)
         assertEquals(
             listOf("B:partial:partial B", "B:final:final B"),
             events,
@@ -575,7 +576,7 @@ class AndroidSpeechInputTest {
     }
 
     @Test
-    fun ownedCallbackRejectedAfterTerminalClaimRemainsStoppable() {
+    fun ownedCallbackRejectedAfterTerminalClaimDestroysExactRecognizer() {
         val input = input()
         val owner = Any()
         var rejectDelivery = false
@@ -599,12 +600,193 @@ class AndroidSpeechInputTest {
         assertEquals(2, deliveryFenceChecks)
         assertTrue(events.isEmpty())
         assertEquals(0, current.stopCalls)
+        assertEquals(1, current.destroyCalls)
         input.stopOwned(owner)
-        looper.idle()
-        assertEquals(1, current.stopCalls)
         input.close()
         looper.idle()
+        assertEquals(0, current.stopCalls)
         assertEquals(1, current.destroyCalls)
+    }
+
+    @Test
+    fun beginningAndEndAreDeliveredAsNonterminalCommandsBeforeFinal() {
+        val input = input()
+        val owner = Any()
+        input.startOwned(
+            owner = owner,
+            fence = { true },
+            onTranscript = { events += "final:$it" },
+            onPartialTranscript = { events += "partial:$it" },
+            onError = { events += "error" },
+            onBeginningOfSpeech = { events += "beginning" },
+            onEndOfSpeech = { events += "end" },
+        )
+        looper.runOneTask()
+        val listener = factory.controllers.single().listeners.single()
+
+        listener.onBeginningOfSpeech()
+        listener.onPartialResults(results("parziale"))
+        listener.onEndOfSpeech()
+        listener.onResults(results("finale"))
+        looper.idle()
+
+        assertEquals(
+            listOf("beginning", "partial:parziale", "end", "final:finale"),
+            events,
+        )
+    }
+
+    @Test
+    fun beginningAndEndAfterOwnedStopRemainFenced() {
+        val input = input()
+        val owner = Any()
+        input.startOwned(
+            owner = owner,
+            fence = { true },
+            onTranscript = { events += "final:$it" },
+            onPartialTranscript = { events += "partial:$it" },
+            onError = { events += "error" },
+            onBeginningOfSpeech = { events += "beginning" },
+            onEndOfSpeech = { events += "end" },
+        )
+        looper.runOneTask()
+        val recognizer = factory.controllers.single()
+        val listener = recognizer.listeners.single()
+        input.stopOwned(owner)
+
+        listener.onBeginningOfSpeech()
+        listener.onEndOfSpeech()
+        listener.onPartialResults(results("tardivo"))
+        listener.onResults(results("tardivo"))
+        looper.idle()
+
+        assertTrue(events.isEmpty())
+        assertEquals(1, recognizer.stopCalls)
+    }
+
+    @Test
+    fun cancelOwnedStopsDestroysAndFencesLateCallbacks() {
+        val input = input()
+        val owner = Any()
+        startOwned(input, owner, { true }, "G1")
+        looper.runOneTask()
+        val recognizer = factory.controllers.single()
+        val listener = recognizer.listeners.single()
+
+        input.cancelOwned(owner)
+        looper.idle()
+        listener.onResults(results("tardivo"))
+        listener.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        looper.idle()
+
+        assertEquals(1, recognizer.stopCalls)
+        assertEquals(1, recognizer.destroyCalls)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun cancelOwnedDestroysAfterStopFailureAndRetriesDestroyOnce() {
+        val input = input()
+        val owner = Any()
+        startOwned(input, owner, { true }, "G1")
+        looper.runOneTask()
+        val recognizer = factory.controllers.single()
+        recognizer.stopFailure = IllegalStateException("stop failed")
+        recognizer.destroyFailuresBeforeSuccess = 1
+
+        input.cancelOwned(owner)
+        looper.idle()
+
+        assertEquals(1, recognizer.stopCalls)
+        assertEquals(2, recognizer.destroyCalls)
+        input.close()
+        looper.idle()
+        assertEquals(2, recognizer.destroyCalls)
+    }
+
+    @Test
+    fun closeRetriesRecognizerWhoseDestroyStillFails() {
+        val input = input()
+        val owner = Any()
+        startOwned(input, owner, { true }, "G1")
+        looper.runOneTask()
+        val recognizer = factory.controllers.single()
+        recognizer.destroyFailure = IllegalStateException("destroy failed")
+
+        input.cancelOwned(owner)
+        looper.idle()
+        assertEquals(2, recognizer.destroyCalls)
+
+        input.close()
+        looper.idle()
+        assertEquals(3, recognizer.destroyCalls)
+    }
+
+    @Test
+    fun terminalDestroyFailureDelaysTranscriptUntilSuccessfulRetry() {
+        val input = input()
+        start(input, "G1")
+        looper.runOneTask()
+        val recognizer = factory.controllers.single()
+        recognizer.destroyFailuresBeforeSuccess = 1
+
+        recognizer.listeners.single().onResults(results("final"))
+        looper.runOneTask()
+
+        assertTrue(events.isEmpty())
+        assertEquals(1, recognizer.destroyCalls)
+
+        looper.runOneTask()
+
+        assertEquals(listOf("G1:final:final"), events)
+        assertEquals(2, recognizer.destroyCalls)
+    }
+
+    @Test
+    fun permanentTerminalDestroyFailureEmitsErrorWithoutTranscript() {
+        val input = input()
+        start(input, "G1")
+        looper.runOneTask()
+        val recognizer = factory.controllers.single()
+        recognizer.destroyFailure = IllegalStateException("destroy failed")
+
+        recognizer.listeners.single().onResults(results("private final"))
+        looper.runOneTask()
+        assertTrue(events.isEmpty())
+        looper.runOneTask()
+
+        assertEquals(listOf("G1:error"), events)
+        assertEquals(2, recognizer.destroyCalls)
+
+        input.close()
+        looper.idle()
+        assertEquals(3, recognizer.destroyCalls)
+        assertEquals(listOf("G1:error"), events)
+    }
+
+    @Test
+    fun replacementDestroyInvalidatesPendingTerminalRetryAndPreservesNewRecognizer() {
+        val input = input()
+        start(input, "G1")
+        looper.runOneTask()
+        val oldRecognizer = factory.controllers.single()
+        oldRecognizer.destroyFailuresBeforeSuccess = 1
+
+        oldRecognizer.listeners.single().onResults(results("old final"))
+        looper.runOneTask()
+        start(input, "G2")
+        looper.idle()
+
+        assertTrue(events.isEmpty())
+        assertEquals(2, oldRecognizer.destroyCalls)
+        assertEquals(2, factory.createCalls)
+
+        val newRecognizer = factory.controllers[1]
+        newRecognizer.listeners.single().onResults(results("new final"))
+        looper.idle()
+
+        assertEquals(listOf("G2:final:new final"), events)
+        assertEquals(1, newRecognizer.destroyCalls)
     }
 
     private fun input(
@@ -672,6 +854,8 @@ class AndroidSpeechInputTest {
         var destroyCalls = 0
             private set
         var destroyFailure: RuntimeException? = null
+        var destroyFailuresBeforeSuccess = 0
+        var stopFailure: RuntimeException? = null
 
         override fun setRecognitionListener(listener: RecognitionListener) {
             listeners += listener
@@ -686,11 +870,16 @@ class AndroidSpeechInputTest {
         override fun stopListening() {
             stopCalls += 1
             hardwareEvents += "$name:stop"
+            stopFailure?.let { throw it }
         }
 
         override fun destroy() {
             destroyCalls += 1
             hardwareEvents += "$name:destroy"
+            if (destroyFailuresBeforeSuccess > 0) {
+                destroyFailuresBeforeSuccess -= 1
+                throw IllegalStateException("destroy failed")
+            }
             destroyFailure?.let { throw it }
         }
     }

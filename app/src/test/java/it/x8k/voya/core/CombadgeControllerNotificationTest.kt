@@ -30,7 +30,7 @@ class CombadgeControllerNotificationTest {
 
     @Before
     fun setUp() {
-        controller = createController { token -> terminalSessions += token }
+        controller = createController { token, _ -> terminalSessions += token }
     }
 
     private fun createController(
@@ -40,7 +40,7 @@ class CombadgeControllerNotificationTest {
         ioExecutor: Executor = directExecutor,
         notificationExecutor: Executor = directExecutor,
         callbackExecutor: Executor = directExecutor,
-        terminalSessionListener: (CombadgeController.SessionToken) -> Unit = {},
+        terminalSessionListener: (CombadgeController.SessionToken, VoiceTerminalCause) -> Unit = { _, _ -> },
     ): CombadgeController = CombadgeController(
         speechInput = speechInput,
         gatewayProvider = AssistantGatewayProvider {
@@ -556,10 +556,10 @@ class CombadgeControllerNotificationTest {
         val processorFactory: (SpeechOutput) -> NotificationCommandProcessor = { output ->
             val delegate = LocalNotificationCommandProcessor(store, output)
             object : NotificationCommandProcessor by delegate {
-                override fun cancelPending() {
+                override fun cancelPending(fence: () -> Boolean) {
                     cancelEntered.countDown()
                     check(releaseCancel.await(5, TimeUnit.SECONDS))
-                    delegate.cancelPending()
+                    delegate.cancelPending(fence)
                 }
             }
         }
@@ -595,12 +595,12 @@ class CombadgeControllerNotificationTest {
         val processorFactory: (SpeechOutput) -> NotificationCommandProcessor = { output ->
             val delegate = LocalNotificationCommandProcessor(store, output)
             object : NotificationCommandProcessor by delegate {
-                override fun cancelPending() {
+                override fun cancelPending(fence: () -> Boolean) {
                     if (blockCancel.get()) {
                         cancelEntered.countDown()
                         check(releaseCancel.await(5, TimeUnit.SECONDS))
                     }
-                    delegate.cancelPending()
+                    delegate.cancelPending(fence)
                 }
             }
         }
@@ -641,14 +641,14 @@ class CombadgeControllerNotificationTest {
         val processorFactory: (SpeechOutput) -> NotificationCommandProcessor = { output ->
             val delegate = LocalNotificationCommandProcessor(store, output)
             object : NotificationCommandProcessor by delegate {
-                override fun cancelPending() {
+                override fun cancelPending(fence: () -> Boolean) {
                     if (replaceOnCancel.compareAndSet(true, false)) {
                         localController.onCombadgePressed()
                         speechInput.commandTranscript("chiama 0212345678")
                         replacementGeneration = speechInput.listeningGeneration
                         return
                     }
-                    delegate.cancelPending()
+                    delegate.cancelPending(fence)
                 }
             }
         }
@@ -746,7 +746,7 @@ class CombadgeControllerNotificationTest {
         val probeStarted = CountDownLatch(1)
         val probeFinished = CountDownLatch(1)
         lateinit var localController: CombadgeController
-        localController = createController {
+        localController = createController { _, _ ->
             val probe = Thread {
                 probeStarted.countDown()
                 localController.currentSessionToken()
