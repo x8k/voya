@@ -4,6 +4,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import it.x8k.voya.core.SpeechResult
+import it.x8k.voya.core.VoiceSessionAudioRouter
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -297,6 +298,52 @@ class AndroidSpeechOutputTest {
         assertEquals(listOf("# heading"), shadowOf(engine).spokenTextList)
     }
 
+    @Test
+    fun acquireFailureCompletesErrorWithoutSendingTextToEngine() {
+        output.stop()
+        looper.idle()
+        ShadowTextToSpeech.reset()
+        progressListener = null
+        val router = FakeAudioRouter().apply {
+            acquireFailure = IllegalStateException("route recovery failed")
+        }
+        output = AndroidSpeechOutput(context, router)
+        var result: SpeechResult? = null
+
+        startChecked("Ciao") { result = it }
+
+        assertEquals(SpeechResult.ERROR, result)
+        val engine = ShadowTextToSpeech.getLastTextToSpeechInstance()!!
+        assertTrue(shadowOf(engine).spokenTextList.isEmpty())
+    }
+
+    @Test
+    fun releaseFailureDoesNotEscapeCompletionAndNextUtteranceRetries() {
+        output.stop()
+        looper.idle()
+        ShadowTextToSpeech.reset()
+        progressListener = null
+        val router = FakeAudioRouter()
+        router.releaseFailuresBeforeSuccess = 1
+        output = AndroidSpeechOutput(context, router)
+        val results = mutableListOf<SpeechResult>()
+
+        startChecked("uno") { results += it }
+        listener().onDone("voya-command-1")
+        looper.idle()
+
+        assertEquals(listOf(SpeechResult.DONE), results)
+        assertEquals(1, router.releaseCalls)
+
+        startChecked("due") { results += it }
+        listener().onDone("voya-command-2")
+        looper.idle()
+
+        assertEquals(listOf(SpeechResult.DONE, SpeechResult.DONE), results)
+        // Failure, retry before reusing the route, then the second utterance's final release.
+        assertEquals(3, router.releaseCalls)
+    }
+
     private fun speakOwned(
         owner: Any,
         fence: () -> Boolean,
@@ -323,6 +370,24 @@ class AndroidSpeechOutputTest {
 
     private fun listener(): UtteranceProgressListener =
         progressListener ?: error("TTS listener non inizializzato")
+
+    private class FakeAudioRouter : VoiceSessionAudioRouter {
+        var releaseCalls = 0
+        var releaseFailuresBeforeSuccess = 0
+        var acquireFailure: RuntimeException? = null
+
+        override fun acquire(owner: String) {
+            acquireFailure?.let { throw it }
+        }
+
+        override fun release(owner: String) {
+            releaseCalls += 1
+            if (releaseFailuresBeforeSuccess > 0) {
+                releaseFailuresBeforeSuccess -= 1
+                throw IllegalStateException("release failed")
+            }
+        }
+    }
 
     private data class EqualOwner(val value: String)
 }

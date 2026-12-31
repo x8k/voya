@@ -1,14 +1,15 @@
 package it.x8k.voya.assistant
 
 import it.x8k.voya.core.AssistantException
+import it.x8k.voya.core.AssistantRequestScope
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-internal class MistralRequestScope {
+internal class MistralRequestScope : AssistantRequestScope {
     private val cancelled = AtomicBoolean(false)
     private val call = AtomicReference<MistralCall?>()
 
-    fun <T> run(block: () -> T): T {
+    override fun <T> run(block: () -> T): T {
         checkActive()
         val previous = current.get()
         current.set(this)
@@ -58,7 +59,7 @@ internal class MistralRequestScope {
         call.compareAndSet(oldCall, null)
     }
 
-    fun cancel() {
+    override fun cancel() {
         cancelled.set(true)
         call.getAndSet(null)?.cancel()
     }

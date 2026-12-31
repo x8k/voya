@@ -5,9 +5,10 @@ import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
 import it.x8k.voya.core.AlertPlayer
+import it.x8k.voya.core.VoiceSessionAudioRouter
 
 class ToneAlertPlayer(
-    private val audioRouter: BluetoothAudioRouter,
+    private val audioRouter: VoiceSessionAudioRouter,
 ) : AlertPlayer {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val owner = "alert-${System.identityHashCode(this)}"
@@ -18,12 +19,22 @@ class ToneAlertPlayer(
         mainHandler.post {
             generation += 1
             val currentGeneration = generation
-            audioRouter.acquire(owner)
+            try {
+                audioRouter.acquire(owner)
+            } catch (_: Exception) {
+                try {
+                    generator?.release()
+                } catch (_: Exception) {
+                }
+                generator = null
+                releaseRoute()
+                return@post
+            }
             val current = try {
                 generator ?: ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80)
                     .also { generator = it }
             } catch (_: RuntimeException) {
-                audioRouter.release(owner)
+                releaseRoute()
                 return@post
             }
             current.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
@@ -36,9 +47,17 @@ class ToneAlertPlayer(
                 if (generation == currentGeneration) {
                     generator?.release()
                     generator = null
-                    audioRouter.release(owner)
+                    releaseRoute()
                 }
             }, 900)
+        }
+    }
+
+    private fun releaseRoute() {
+        try {
+            audioRouter.release(owner)
+        } catch (_: Exception) {
+            // The router retains ownership for a later alert or application close retry.
         }
     }
 }

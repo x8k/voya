@@ -10,11 +10,12 @@ import android.speech.tts.UtteranceProgressListener
 import it.x8k.voya.core.SpeechOutput
 import it.x8k.voya.core.SpeechResult
 import it.x8k.voya.core.SpeechTextSanitizer
+import it.x8k.voya.core.VoiceSessionAudioRouter
 import java.util.Locale
 
 class AndroidSpeechOutput(
     context: Context,
-    private val audioRouter: BluetoothAudioRouter,
+    private val audioRouter: VoiceSessionAudioRouter,
 ) : SpeechOutput {
     private class SpeechRequest(
         val text: String,
@@ -267,8 +268,13 @@ class AndroidSpeechOutput(
         val utteranceId = "voya-command-${++utteranceSequence}"
         activeUtteranceId = utteranceId
         activeRequest = request
-        audioRouter.acquire(owner)
-        routeHeld = true
+        try {
+            audioRouter.acquire(owner)
+            routeHeld = true
+        } catch (_: Exception) {
+            finishActiveUtterance(SpeechResult.ERROR)
+            return
+        }
         val parameters = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_VOICE_CALL)
         }
@@ -323,8 +329,12 @@ class AndroidSpeechOutput(
 
     private fun releaseRoute() {
         if (routeHeld) {
-            audioRouter.release(owner)
-            routeHeld = false
+            try {
+                audioRouter.release(owner)
+                routeHeld = false
+            } catch (_: Exception) {
+                // The router retains ownership; a later utterance or application close retries it.
+            }
         }
     }
 }

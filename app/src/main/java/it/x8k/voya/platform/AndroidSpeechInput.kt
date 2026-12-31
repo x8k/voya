@@ -50,7 +50,11 @@ class AndroidSpeechInput internal constructor(
         val onTranscript: (String) -> Unit,
         val onPartialTranscript: (String) -> Unit,
         val onError: () -> Unit,
+        val onBeginningOfSpeech: () -> Unit = {},
+        val onEndOfSpeech: () -> Unit = {},
     ) {
+        var recognizerController: RecognizerController? = null
+
         fun atGeneration(newGeneration: Int) = Request(
             newGeneration,
             owner,
@@ -58,7 +62,9 @@ class AndroidSpeechInput internal constructor(
             onTranscript,
             onPartialTranscript,
             onError,
-        )
+            onBeginningOfSpeech,
+            onEndOfSpeech,
+        ).also { it.recognizerController = recognizerController }
     }
 
     private class StopDispatch(
@@ -73,6 +79,7 @@ class AndroidSpeechInput internal constructor(
     @Volatile
     private var activeOwner: ActiveOwner? = null
     private var recognizer: RecognizerController? = null
+    private val pendingDestroy = mutableSetOf<RecognizerController>()
 
     override fun startListening(onTranscript: (String) -> Unit, onError: () -> Unit) {
         startListening(onTranscript, {}, onError)
@@ -117,12 +124,34 @@ class AndroidSpeechInput internal constructor(
         startInternal(owner, fence, onTranscript, onPartialTranscript, onError)
     }
 
+    override fun startOwned(
+        owner: Any,
+        fence: () -> Boolean,
+        onTranscript: (String) -> Unit,
+        onPartialTranscript: (String) -> Unit,
+        onError: () -> Unit,
+        onBeginningOfSpeech: () -> Unit,
+        onEndOfSpeech: () -> Unit,
+    ) {
+        startInternal(
+            owner = owner,
+            fence = fence,
+            onTranscript = onTranscript,
+            onPartialTranscript = onPartialTranscript,
+            onError = onError,
+            onBeginningOfSpeech = onBeginningOfSpeech,
+            onEndOfSpeech = onEndOfSpeech,
+        )
+    }
+
     private fun startInternal(
         owner: Any?,
         fence: (() -> Boolean)?,
         onTranscript: (String) -> Unit,
         onPartialTranscript: (String) -> Unit,
         onError: () -> Unit,
+        onBeginningOfSpeech: () -> Unit = {},
+        onEndOfSpeech: () -> Unit = {},
     ) {
         if (closed.get()) {
             return
@@ -150,6 +179,8 @@ class AndroidSpeechInput internal constructor(
             onTranscript,
             onPartialTranscript,
             onError,
+            onBeginningOfSpeech,
+            onEndOfSpeech,
         )
         mainHandler.post { startPosted(request) }
     }
@@ -161,7 +192,16 @@ class AndroidSpeechInput internal constructor(
             abandonStart(request)
             return
         }
-        if (!destroyRecognizer(recognizer)) {
+        val destroyTargets = synchronized(stateLock) {
+            (pendingDestroy + listOfNotNull(recognizer)).distinct()
+        }
+        var destroyFailed = false
+        destroyTargets.forEach { target ->
+            if (!destroyRecognizer(target)) {
+                destroyFailed = true
+            }
+        }
+        if (destroyFailed) {
             failStart(request, null)
             return
         }
@@ -192,16 +232,21 @@ class AndroidSpeechInput internal constructor(
             val created = recognizerFactory.create()
             failedRecognizer = created
             recognizer = created
+            request.recognizerController = created
             if (request.owner != null && !isDispatchable(request)) {
                 abandonStart(request, created)
                 return
             }
             created.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
+                override fun onBeginningOfSpeech() {
+                    mainHandler.post { deliverBeginningOfSpeech(request) }
+                }
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    mainHandler.post { deliverEndOfSpeech(request) }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
                 override fun onPartialResults(partialResults: Bundle?) {
@@ -296,6 +341,41 @@ class AndroidSpeechInput internal constructor(
         }
     }
 
+    override fun cancelOwned(owner: Any) {
+        val cancelGeneration = synchronized(stateLock) {
+            val active = activeOwner
+            if (closed.get() || active == null || active.owner !== owner ||
+                active.generation != generation.get()
+            ) {
+                null
+            } else {
+                val newGeneration = generation.incrementAndGet()
+                activeOwner = ActiveOwner(owner, newGeneration)
+                newGeneration
+            }
+        } ?: return
+        mainHandler.post {
+            val dispatch = synchronized(stateLock) {
+                val active = activeOwner
+                if (closed.get() || generation.get() != cancelGeneration || active == null ||
+                    active.generation != cancelGeneration || active.owner !== owner
+                ) {
+                    null
+                } else {
+                    activeOwner = null
+                    StopDispatch(recognizer)
+                }
+            } ?: return@post
+            val current = dispatch.recognizer
+            try {
+                current?.stopListening()
+            } catch (_: Exception) {
+                // Destroy is still required after a stop failure.
+            }
+            destroyRecognizerWithRetry(current)
+        }
+    }
+
     override fun close() {
         synchronized(stateLock) {
             if (!closed.get()) {
@@ -306,7 +386,10 @@ class AndroidSpeechInput internal constructor(
         }
         // Keep the retry behavior of the legacy close: every call posts a cleanup attempt.
         mainHandler.post {
-            destroyRecognizer(recognizer)
+            val targets = synchronized(stateLock) {
+                (pendingDestroy + listOfNotNull(recognizer)).distinct()
+            }
+            targets.forEach(::destroyRecognizer)
         }
     }
 
@@ -353,6 +436,22 @@ class AndroidSpeechInput internal constructor(
         }
     }
 
+    private fun deliverBeginningOfSpeech(request: Request) {
+        if (!isDispatchable(request)) {
+            return
+        }
+        // Nonterminal: no generation claim, owner retirement, or final/error consumption.
+        request.onBeginningOfSpeech()
+    }
+
+    private fun deliverEndOfSpeech(request: Request) {
+        if (!isDispatchable(request)) {
+            return
+        }
+        // The final result may still arrive afterward through the normal terminal path.
+        request.onEndOfSpeech()
+    }
+
     private fun deliverPartial(request: Request, transcript: String) {
         if (!isDispatchable(request)) {
             return
@@ -365,8 +464,16 @@ class AndroidSpeechInput internal constructor(
             return
         }
         val claimed = claimTerminal(request) ?: return
-        if (passesFence(claimed) && !closed.get() && retireIfCurrent(claimed)) {
-            request.onError()
+        var accepted = false
+        try {
+            accepted = passesFence(claimed) && !closed.get() && retireIfCurrent(claimed)
+        } finally {
+            destroyTerminalRecognizer(
+                request = claimed,
+                accepted = accepted,
+                onAccepted = { request.onError() },
+                onDestroyFailed = { request.onError() },
+            )
         }
     }
 
@@ -378,15 +485,73 @@ class AndroidSpeechInput internal constructor(
             return
         }
         val claimed = claimTerminal(request) ?: return
-        if (passesFence(claimed) && !closed.get() && retireIfCurrent(claimed)) {
-            request.onTranscript(transcript)
+        var accepted = false
+        try {
+            accepted = passesFence(claimed) && !closed.get() && retireIfCurrent(claimed)
+        } finally {
+            destroyTerminalRecognizer(
+                request = claimed,
+                accepted = accepted,
+                onAccepted = { request.onTranscript(transcript) },
+                onDestroyFailed = { request.onError() },
+            )
         }
     }
 
-    /**
-     * Consumes the old generation but keeps its owner tag until callback acceptance. A rejected
-     * final fence can therefore still be stopped by its owner, a replacement, or close().
-     */
+    private fun destroyTerminalRecognizer(
+        request: Request,
+        accepted: Boolean,
+        onAccepted: () -> Unit,
+        onDestroyFailed: () -> Unit,
+        attemptsRemaining: Int = DESTROY_ATTEMPTS,
+    ) {
+        val controller = request.recognizerController
+        if (controller == null) {
+            deliverTerminalIfCurrent(request, accepted, onAccepted)
+            return
+        }
+        if (destroyRecognizer(controller)) {
+            // Transcript/client processing starts only after this exact recognizer is destroyed.
+            deliverTerminalIfCurrent(request, accepted, onAccepted)
+            return
+        }
+        if (attemptsRemaining > 1) {
+            mainHandler.post {
+                val stillPending = synchronized(stateLock) { pendingDestroy.contains(controller) }
+                if (!stillPending) {
+                    // close() or a replacement already destroyed it and invalidated this delivery.
+                    return@post
+                }
+                destroyTerminalRecognizer(
+                    request,
+                    accepted,
+                    onAccepted,
+                    onDestroyFailed,
+                    attemptsRemaining - 1,
+                )
+            }
+        } else {
+            // Never send a transcript after permanent destroy failure. The error path lets the
+            // controller clean up while pendingDestroy retains the exact controller for close/start.
+            deliverTerminalIfCurrent(request, accepted, onDestroyFailed)
+        }
+    }
+
+    private fun deliverTerminalIfCurrent(
+        request: Request,
+        accepted: Boolean,
+        callback: () -> Unit,
+    ) {
+        if (!accepted || closed.get() || !isCurrentGeneration(request.generation)) {
+            return
+        }
+        // destroy() is external code and may reenter; revalidate both generation and client fence.
+        if (passesFence(request)) {
+            callback()
+        }
+    }
+
+    /** Consumes the old generation and preserves its exact controller for terminal cleanup. */
     private fun claimTerminal(request: Request): Request? = synchronized(stateLock) {
         if (!isCurrentLocked(request)) {
             null
@@ -431,17 +596,40 @@ class AndroidSpeechInput internal constructor(
         }
     }
 
+    private fun destroyRecognizerWithRetry(
+        controller: RecognizerController?,
+        attemptsRemaining: Int = DESTROY_ATTEMPTS,
+    ) {
+        if (controller == null || destroyRecognizer(controller)) {
+            return
+        }
+        if (attemptsRemaining > 1) {
+            // Bounded retry on the same main queue. A failed final attempt leaves the exact
+            // recognizer referenced for close() or the next start instead of forgetting it.
+            mainHandler.post {
+                destroyRecognizerWithRetry(controller, attemptsRemaining - 1)
+            }
+        }
+    }
+
     private fun destroyRecognizer(controller: RecognizerController?): Boolean {
         if (controller == null) {
             return true
         }
         return try {
             controller.destroy()
-            if (recognizer === controller) {
-                recognizer = null
+            synchronized(stateLock) {
+                if (recognizer === controller) {
+                    recognizer = null
+                }
+                pendingDestroy.remove(controller)
             }
             true
         } catch (_: Exception) {
+            synchronized(stateLock) {
+                // A failed old controller remains reachable even if a callback started a replacement.
+                pendingDestroy.add(controller)
+            }
             false
         }
     }
@@ -487,6 +675,10 @@ class AndroidSpeechInput internal constructor(
             ?.firstOrNull()
             ?.trim()
             ?.ifEmpty { null }
+
+    private companion object {
+        const val DESTROY_ATTEMPTS = 2
+    }
 
     private class SystemRecognizerController(
         private val recognizer: SpeechRecognizer,

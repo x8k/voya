@@ -74,7 +74,7 @@ class TerminalSessionCleanupIntegrationTest {
             ioExecutor = directExecutor,
             notificationExecutor = directExecutor,
             callbackExecutor = directExecutor,
-            terminalSessionListener = { token ->
+            terminalSessionListener = { token, _ ->
                 owner.finishIfOwned(token) { cleanups += 1 }
             },
         )

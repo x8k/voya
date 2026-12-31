@@ -38,8 +38,29 @@ interface SpeechInput {
         }
     }
 
+    /**
+     * Additive nonterminal speech-phase callbacks. The default delegates to the previous command
+     * overload, not the partial/barge-in overload, so existing fakes retain their routing.
+     */
+    fun startOwned(
+        owner: Any,
+        fence: () -> Boolean,
+        onTranscript: (String) -> Unit,
+        onPartialTranscript: (String) -> Unit,
+        onError: () -> Unit,
+        onBeginningOfSpeech: () -> Unit,
+        onEndOfSpeech: () -> Unit,
+    ) {
+        startOwned(owner, fence, onTranscript, onError)
+    }
+
     fun stopOwned(owner: Any) {
         stop()
+    }
+
+    /** Failure/timeout path: stop and release the exact owned recognizer when supported. */
+    fun cancelOwned(owner: Any) {
+        stopOwned(owner)
     }
 
     fun stop()

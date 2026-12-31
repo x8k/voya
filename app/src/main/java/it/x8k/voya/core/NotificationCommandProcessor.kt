@@ -21,12 +21,23 @@ interface NotificationCommandProcessor {
     ): NotificationSpeechPlan
     fun revalidate(preparation: NotificationPreparation): Boolean
     fun invalidNotification(): NotificationSpeechPlan
+    fun executeFenced(
+        plan: NotificationSpeechPlan,
+        markRead: (NotificationLookup.Unique) -> Boolean,
+        fence: () -> Boolean,
+        onComplete: (SpeechResult) -> Unit,
+    )
+
     fun execute(
         plan: NotificationSpeechPlan,
         markRead: (NotificationLookup.Unique) -> Boolean,
         onComplete: (SpeechResult) -> Unit = {},
-    )
-    fun cancelPending()
+    ) = executeFenced(plan, markRead, { true }, onComplete)
+
+    /** The fence must be nonblocking and atomic with the implementation's generation change. */
+    fun cancelPending(fence: () -> Boolean)
+
+    fun cancelPending() = cancelPending { true }
 }
 
 class LocalNotificationCommandProcessor(
@@ -97,12 +108,13 @@ class LocalNotificationCommandProcessor(
 
     override fun invalidNotification(): NotificationSpeechPlan = terminalPlan()
 
-    override fun execute(
+    override fun executeFenced(
         plan: NotificationSpeechPlan,
         markRead: (NotificationLookup.Unique) -> Boolean,
+        fence: () -> Boolean,
         onComplete: (SpeechResult) -> Unit,
     ) {
-        sequencer.speakAll(plan.utterances) { result ->
+        sequencer.speakAllFenced(plan.utterances, fence) { result ->
             val match = plan.match
             if (result == SpeechResult.DONE && match != null && markRead(match)) {
                 store.active()
@@ -116,7 +128,7 @@ class LocalNotificationCommandProcessor(
         }
     }
 
-    override fun cancelPending() = sequencer.cancelPending()
+    override fun cancelPending(fence: () -> Boolean) = sequencer.cancelPending(fence)
 
     private fun formatActive(
         notifications: List<StoredNotification>,

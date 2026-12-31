@@ -52,23 +52,36 @@ class SpeechSequencer(
     fun speakAll(
         texts: List<String>,
         onComplete: (SpeechResult) -> Unit = {},
+    ) = speakAllFenced(texts, { true }, onComplete)
+
+    /**
+     * Admits a batch only when [fence] is true inside the sequencer lock. The fence must be a
+     * nonblocking volatile/atomic state check; rejected work never invokes its completion callback.
+     */
+    fun speakAllFenced(
+        texts: List<String>,
+        fence: () -> Boolean,
+        onComplete: (SpeechResult) -> Unit = {},
     ) {
         val utterances = texts.filter(String::isNotBlank)
-        enqueueControl {
+        enqueueControl({
             queue = ArrayDeque(utterances)
             completion = onComplete
             completionResult = SpeechResult.DONE
             activeTicket = null
-        }
+        }, fence)
     }
 
-    fun cancelPending() {
-        enqueueControl {
+    fun cancelPending() = cancelPending { true }
+
+    /** Atomically revalidates [fence] with the generation change, using the same contract. */
+    fun cancelPending(fence: () -> Boolean) {
+        enqueueControl({
             queue.clear()
             completion = null
             completionResult = SpeechResult.DONE
             activeTicket = null
-        }
+        }, fence)
     }
 
     /**
@@ -77,33 +90,40 @@ class SpeechSequencer(
      * before waiting: a reentrant caller must invalidate old work even though it cannot wait for
      * itself.
      */
-    private fun enqueueControl(update: () -> Unit) {
+    private fun enqueueControl(
+        update: () -> Unit,
+        fence: () -> Boolean,
+    ) {
         val currentThread = Thread.currentThread()
         val control = synchronized(lock) {
-            generation += 1
-            val ticket = generation
-            update()
-            val owner = consumer
-            val barrier = DrainAction.Barrier(
-                ticket,
-                CountDownLatch(1),
-                currentThread,
-                waiting = owner != null && owner !== currentThread,
-            )
-            barriers.addLast(barrier)
-            when {
-                owner == null -> {
-                    consumer = currentThread
-                    Control(barrier, becomeConsumer = true, waitForBarrier = false)
-                }
-                owner === currentThread -> {
-                    Control(barrier, becomeConsumer = false, waitForBarrier = false)
-                }
-                else -> {
-                    Control(barrier, becomeConsumer = false, waitForBarrier = true)
+            if (!fence()) {
+                null
+            } else {
+                generation += 1
+                val ticket = generation
+                update()
+                val owner = consumer
+                val barrier = DrainAction.Barrier(
+                    ticket,
+                    CountDownLatch(1),
+                    currentThread,
+                    waiting = owner != null && owner !== currentThread,
+                )
+                barriers.addLast(barrier)
+                when {
+                    owner == null -> {
+                        consumer = currentThread
+                        Control(barrier, becomeConsumer = true, waitForBarrier = false)
+                    }
+                    owner === currentThread -> {
+                        Control(barrier, becomeConsumer = false, waitForBarrier = false)
+                    }
+                    else -> {
+                        Control(barrier, becomeConsumer = false, waitForBarrier = true)
+                    }
                 }
             }
-        }
+        } ?: return
         when {
             control.becomeConsumer -> consumeLoop()
             control.waitForBarrier -> {
